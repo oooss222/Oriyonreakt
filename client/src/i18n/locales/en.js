@@ -1,4 +1,16 @@
 export default {
+  marketplace: {
+    homeTitle: "Find it on Diyor",
+    searchExample: "Try laptop or sofa",
+    allCategories: "All categories",
+    appliedFilters: "Applied filters",
+    removeFilter: "Remove filter “{{filter}}”",
+    backToResults: "Back to results",
+    detailsStep: "Listing details",
+    publishStep: "Price and publication",
+    nextStep: "Next — {{step}}",
+    messageSeller: "Message the seller",
+  },
   lang: {
     ru: "Русский",
     tg: "Тоҷикӣ",

@@ -50,37 +50,33 @@ export default function SellerContactButtons({
           ))}
 
         {(whatsappHref || telegramHref) && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className={`grid gap-2 ${whatsappHref && telegramHref ? "grid-cols-2" : "grid-cols-1"}`}>
             {whatsappHref ? (
               <a
                 href={whatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn rounded-2xl bg-[#25D366] text-white border-[#25D366] hover:bg-[#20bd5a] font-semibold py-3"
+                className="btn btn-secondary rounded-2xl font-semibold py-3"
               >
                 WhatsApp
               </a>
-            ) : (
-              <span />
-            )}
+            ) : null}
             {telegramHref ? (
               <a
                 href={telegramHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn rounded-2xl bg-[#229ED9] text-white border-[#229ED9] hover:bg-[#1d8fc7] font-semibold py-3"
+                className="btn btn-secondary rounded-2xl font-semibold py-3"
               >
                 Telegram
               </a>
-            ) : (
-              <span />
-            )}
+            ) : null}
           </div>
         )}
 
         <button
           type="button"
-          className="btn btn-secondary w-full rounded-2xl py-3 font-semibold"
+          className={`btn w-full rounded-2xl py-3 font-semibold ${hasPhone ? "btn-secondary" : "btn-primary"}`}
           onClick={onChat}
         >
           <MessageCircle className="h-5 w-5" />

@@ -78,7 +78,7 @@ export default function AdPurchasePanel({
   const registeredLabel = formatRegistrationDate(sellerRegisteredAt);
 
   return (
-    <div className="space-y-5">
+    <div className="market-purchase">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-3xl font-extrabold tracking-tight text-ink">
@@ -92,7 +92,25 @@ export default function AdPurchasePanel({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      {!hideContacts &&
+        (canContact ? (
+          <SellerContactButtons
+            phone={ad.phone}
+            whatsapp={ad.sellerWhatsapp}
+            telegram={ad.sellerTelegram}
+            phoneVisible={phoneVisible}
+            onRevealPhone={onRevealPhone}
+            onChat={onChat}
+            canContact={canContact}
+            layout="ad"
+          />
+        ) : isInactive ? (
+          <div className="rounded-xl border border-ink/10 bg-mist/70 px-4 py-3 text-sm text-ink-600">
+            {t("seller.contactUnavailable")}
+          </div>
+        ) : null)}
+
+      <div className="market-purchase__utility">
         <button
           type="button"
           className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition ${
@@ -131,7 +149,7 @@ export default function AdPurchasePanel({
         </button>
       </div>
 
-      <div className="space-y-4 border-t border-ink/10 pt-5">
+      <div className="market-purchase__seller">
         <div className="flex items-center gap-3">
           <SellerAvatar ad={ad} sellerName={sellerName} />
 
@@ -171,24 +189,6 @@ export default function AdPurchasePanel({
           <span>{t("auth.trustLoginItem3Text")}</span>
         </div>
       </div>
-
-      {!hideContacts &&
-        (canContact ? (
-          <SellerContactButtons
-            phone={ad.phone}
-            whatsapp={ad.sellerWhatsapp}
-            telegram={ad.sellerTelegram}
-            phoneVisible={phoneVisible}
-            onRevealPhone={onRevealPhone}
-            onChat={onChat}
-            canContact={canContact}
-            layout="ad"
-          />
-        ) : isInactive ? (
-          <div className="rounded-xl border border-ink/10 bg-mist/70 px-4 py-3 text-sm text-ink-600">
-            {t("seller.contactUnavailable")}
-          </div>
-        ) : null)}
 
       <button
         type="button"

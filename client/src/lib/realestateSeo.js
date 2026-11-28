@@ -139,11 +139,13 @@ export function buildRealEstateListingUrl({
   verifiedOnly = false,
   pricePerSqmFrom = "",
   pricePerSqmTo = "",
+  search = "",
 } = {}) {
   if (dealType) specs = { ...specs, "Тип сделки": dealType };
   if (rooms) specs = { ...specs, Комнат: rooms };
 
   const hasExtra =
+    search ||
     priceFrom ||
     priceTo ||
     sort ||
@@ -179,6 +181,7 @@ export function buildRealEstateListingUrl({
 
   const params = new URLSearchParams();
   params.set("cat", REAL_ESTATE_CAT);
+  if (search) params.set("search", search);
 
   if (subcategory) params.set("subcategory", subcategory);
   if (city) params.set("location", city);

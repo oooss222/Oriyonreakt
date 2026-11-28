@@ -1,9 +1,10 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   MapPin,
   MessageCircle,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   X,
@@ -110,6 +111,7 @@ function PageSkeleton() {
 export default function AdDetails() {
   const { id } = useParams();
   const nav = useNavigate();
+  const fromResults = useLocation().state?.fromResults;
   const { t, lang } = useI18n();
   const numberLocale =
     lang === "en" ? "en-US" : lang === "tg" ? "tg-TJ" : "ru-RU";
@@ -641,7 +643,6 @@ export default function AdDetails() {
     ...(ad.subcategory
       ? [{ label: ad.subcategory, to: listingUrl }]
       : []),
-    { label: ad.title || t("listing.title") },
   ];
 
   return (
@@ -659,8 +660,23 @@ export default function AdDetails() {
         onClose={() => setToast("")}
       />
 
-      <div className="container-x py-4">
-        <Breadcrumbs items={breadcrumbItems} />
+      <div className="container-x market-ad-heading">
+        {fromResults && (
+          <button type="button" className="btn btn-secondary market-back" onClick={() => nav(-1)}>
+            <ArrowLeft size={17} aria-hidden="true" />
+            {t("marketplace.backToResults")}
+          </button>
+        )}
+        <div className={fromResults ? "hidden md:block" : undefined}>
+          <Breadcrumbs items={breadcrumbItems} linkLast />
+        </div>
+        <AdListingHeader
+          title={ad.title}
+          publicId={publicId}
+          location={ad.location || ad.city}
+          published={published}
+          views={ad.views}
+        />
       </div>
 
       <div className="container-x pb-6">
@@ -726,7 +742,7 @@ export default function AdDetails() {
                           alt=""
                           loading="lazy"
                           decoding="async"
-                          className="h-16 w-full bg-mist-50 object-cover"
+                          className="market-gallery-thumb"
                           onError={(e) => {
                             e.currentTarget.src =
                               "https://placehold.co/120x80?text=—";
@@ -753,7 +769,7 @@ export default function AdDetails() {
                       alt={ad.title || t("listing.photoAlt")}
                       fetchpriority="high"
                       decoding="async"
-                      className="aspect-[4/3] w-full bg-mist-50 object-contain"
+                      className="market-gallery-image"
                       onError={(e) => {
                         e.currentTarget.src =
                           "https://placehold.co/900x600?text=No+Image";
@@ -828,7 +844,7 @@ export default function AdDetails() {
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        className="h-16 w-20 bg-mist-50 object-cover"
+                        className="market-gallery-thumb"
                         onError={(e) => {
                           e.currentTarget.src =
                             "https://placehold.co/120x80?text=—";
@@ -838,24 +854,6 @@ export default function AdDetails() {
                   ))}
                 </div>
               )}
-            </section>
-
-            <AdSlot
-              placement="listing_detail"
-              cat={ad.cat || ""}
-              city={ad.location || ""}
-              eager
-              className="overflow-hidden rounded-2xl"
-            />
-
-            <section className="panel p-5 xl:hidden">
-              <AdListingHeader
-                title={ad.title}
-                publicId={publicId}
-                location={ad.location || ad.city}
-                published={published}
-                views={ad.views}
-              />
             </section>
 
             {!isOwner && (
@@ -942,6 +940,14 @@ export default function AdDetails() {
               variant="native"
             />
 
+            <AdSlot
+              placement="listing_detail"
+              cat={ad.cat || ""}
+              city={ad.location || ""}
+              eager
+              className="overflow-hidden rounded-2xl"
+            />
+
             <div className="hidden xl:block">
               <AdSlot
                 placement="sidebar"
@@ -966,14 +972,6 @@ export default function AdDetails() {
           >
               <section className="panel p-6">
                 <div className="hidden space-y-5 xl:block">
-                  <AdListingHeader
-                    title={ad.title}
-                    publicId={publicId}
-                    location={ad.location || ad.city}
-                    published={published}
-                    views={ad.views}
-                  />
-
                   {!isOwner && (
                     <AdPurchasePanel
                       price={price}
@@ -1086,35 +1084,29 @@ export default function AdDetails() {
               ) : null}
             </div>
 
-            {ad.phone ? (
-              phoneVisible ? (
-                <a
-                  href={`tel:${ad.phone}`}
-                  className="btn btn-primary shrink-0 rounded-xl px-4 py-2.5"
-                >
-                  <Phone className="h-4 w-4" />
-                  {t("seller.call")}
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary shrink-0 rounded-xl px-4 py-2.5"
-                  onClick={revealPhone}
-                >
-                  <Phone className="h-4 w-4" />
-                  {t("seller.showPhone")}
-                </button>
-              )
-            ) : (
+            <div className="market-ad-contacts">
+              {ad.phone && (
+                phoneVisible ? (
+                  <a href={`tel:${ad.phone}`} className="btn btn-secondary">
+                    <Phone size={17} aria-hidden="true" />
+                    {t("seller.call")}
+                  </a>
+                ) : (
+                  <button type="button" className="btn btn-secondary" onClick={revealPhone} aria-label={t("seller.showPhone")}>
+                    <Phone size={17} aria-hidden="true" />
+                  </button>
+                )
+              )}
               <button
                 type="button"
-                className="btn btn-primary shrink-0 rounded-xl px-4 py-2.5"
+                className="btn btn-primary"
                 onClick={openSellerChat}
+                aria-label={t("marketplace.messageSeller")}
               >
-                <MessageCircle className="h-4 w-4" />
-                {t("seller.write")}
+                <MessageCircle size={17} aria-hidden="true" />
+                {t("nav.chat")}
               </button>
-            )}
+            </div>
           </div>
         </div>
       )}

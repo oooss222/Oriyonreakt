@@ -28,6 +28,7 @@ const Sections = React.lazy(() => import("./pages/Sections.jsx"));
 const Advertise = React.lazy(() => import("./pages/Advertise.jsx"));
 
 import "./styles/index.css";
+import "./styles/marketplace.css";
 import { I18nProvider } from "./i18n/index.jsx";
 
 function LegacyCompareRedirect({ cat }) {

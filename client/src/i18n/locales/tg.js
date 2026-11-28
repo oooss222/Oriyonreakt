@@ -1,4 +1,16 @@
 export default {
+  marketplace: {
+    homeTitle: "Чизи дилхоҳатонро дар Diyor ёбед",
+    searchExample: "Масалан, ноутбук ё диван",
+    allCategories: "Ҳамаи категорияҳо",
+    appliedFilters: "Филтрҳои интихобшуда",
+    removeFilter: "Филтри «{{filter}}»-ро бардоред",
+    backToResults: "Ба натиҷаҳо",
+    detailsStep: "Тафсилоти эълон",
+    publishStep: "Нарх ва нашр",
+    nextStep: "Баъд — {{step}}",
+    messageSeller: "Паём ба фурӯшанда",
+  },
   lang: {
     ru: "Русский",
     tg: "Тоҷикӣ",

@@ -1,12 +1,13 @@
 import React from "react";
-import { useSearchParams, useNavigate, useParams, useLocation } from "react-router-dom";
+import { useSearchParams, useNavigate, useParams, useLocation, useNavigationType } from "react-router-dom";
 import { api } from "../lib/api";
 import { getUserFacingErrorMessage } from "../lib/apiError";
-import { useI18n, getCategoryLabel, formatNightsLabel, formatListingTimeAgo } from "../i18n";
+import { useI18n, getCategoryLabel, formatListingTimeAgo } from "../i18n";
 import ListingGridSkeleton from "../components/ListingGridSkeleton";
 import ListingCard from "../components/ListingCard";
 import EmptyState from "../components/EmptyState";
 import Breadcrumbs from "../components/Breadcrumbs";
+import AppliedListingFilters, { getAppliedListingFilters } from "../components/AppliedListingFilters";
 import ListingFiltersPanel from "../components/ListingFiltersPanel";
 import ListingFiltersSidebar from "../components/ListingFiltersSidebar";
 import RealEstateFiltersSidebar from "../components/RealEstateFiltersSidebar";
@@ -55,6 +56,8 @@ import {
   X,
   PackageSearch,
 } from "lucide-react";
+
+const catalogScrollPositions = new Map();
 
 function buildListingParams(draft, urlCat = "") {
   const next = {};
@@ -182,7 +185,10 @@ export default function Listing() {
   const [searchParams, setSearchParams] = useSearchParams();
   const nav = useNavigate();
   const params = useParams();
-  const locationPath = useLocation().pathname;
+  const { pathname: locationPath, key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
+  const filtersDialog = React.useRef(null);
+  const filterTrigger = React.useRef(null);
 
   const seoDraft = React.useMemo(() => {
     if (!isRealEstateSeoPath(locationPath)) return null;
@@ -292,11 +298,6 @@ export default function Listing() {
     };
   }, [paramsKey, searchParams, seoDraft, categoryFromPath]);
 
-  const activeSpecs = appliedDraft.specs;
-  const priceFrom = appliedDraft.priceFrom;
-  const priceTo = appliedDraft.priceTo;
-  const location = appliedDraft.location;
-  const region = appliedDraft.region;
   const sort = appliedDraft.sort;
 
   const [draft, setDraft] = React.useState(appliedDraft);
@@ -308,10 +309,24 @@ export default function Listing() {
   React.useEffect(() => {
     if (!mobileFiltersOpen) return undefined;
 
+    const dialog = filtersDialog.current;
+    const mobile = window.matchMedia("(max-width: 1023px)");
+    if (!dialog || !mobile.matches) {
+      setMobileFiltersOpen(false);
+      return undefined;
+    }
+    dialog.showModal();
+    const closeOnDesktop = (event) => {
+      if (!event.matches) setMobileFiltersOpen(false);
+    };
+    mobile.addEventListener("change", closeOnDesktop);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     return () => {
+      dialog.close();
+      filterTrigger.current?.focus({ preventScroll: true });
+      mobile.removeEventListener("change", closeOnDesktop);
       document.body.style.overflow = prev;
     };
   }, [mobileFiltersOpen]);
@@ -332,7 +347,24 @@ export default function Listing() {
   );
 
   const activeCat = draft.cat || cat || categoryFromPath || (seoDraft ? REAL_ESTATE_CAT : "");
-  const isRealEstate = activeCat === REAL_ESTATE_CAT;
+  const isRealEstate = (appliedDraft.cat || categoryFromPath) === REAL_ESTATE_CAT;
+
+  React.useLayoutEffect(() => {
+    if (loading || navigationType !== "POP" || !catalogScrollPositions.has(locationKey)) return;
+    const top = catalogScrollPositions.get(locationKey);
+    catalogScrollPositions.delete(locationKey);
+    window.scrollTo({ top, behavior: "instant" });
+  }, [loading, locationKey, navigationType]);
+
+  function saveCatalogScroll(event) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!event.target.closest('a[href^="/ad/"]') || event.target.closest("button")) return;
+
+    if (catalogScrollPositions.size >= 30) {
+      catalogScrollPositions.delete(catalogScrollPositions.keys().next().value);
+    }
+    catalogScrollPositions.set(locationKey, window.scrollY);
+  }
 
   React.useEffect(() => {
     let active = true;
@@ -473,7 +505,7 @@ export default function Listing() {
   }, [activeCat]);
 
   const effectiveSubcategory = appliedDraft.subcategory || subcategory;
-  const effectiveLocation = appliedDraft.location || location;
+  const effectiveLocation = appliedDraft.location;
   const effectiveDeal = appliedDraft.specs?.["Тип сделки"] || "";
   const isDailyListing = isRealEstate && isDailyDeal(effectiveDeal);
   const stayNights = countNights(appliedDraft.checkIn, appliedDraft.checkOut);
@@ -604,6 +636,9 @@ export default function Listing() {
             checkIn: payload.checkIn,
             checkOut: payload.checkOut,
             guests: payload.guests,
+            onlyWithPhotos: payload.onlyWithPhotos,
+            verifiedOnly: payload.verifiedOnly,
+            search: payload.search,
           })
         );
       } else {
@@ -625,33 +660,7 @@ export default function Listing() {
       return;
     }
 
-    setDraft({
-      search: "",
-      cat: cat || "",
-      subcategory: "",
-      priceFrom: "",
-      priceTo: "",
-      location: "",
-      region: "",
-      sort: "new",
-      areaFrom: "",
-      areaTo: "",
-      floorFrom: "",
-      floorTo: "",
-      floorNotFirst: false,
-      floorNotLast: false,
-      sellerType: "",
-      pricePerSqmFrom: "",
-      pricePerSqmTo: "",
-      checkIn: "",
-      checkOut: "",
-      guests: "",
-      yearFrom: "",
-      yearTo: "",
-      mileageFrom: "",
-      mileageTo: "",
-      specs: {},
-    });
+    setDraft(searchParamsToDraft(new URLSearchParams(cat ? { cat } : {})));
     if (isCategoryBrowse && categoryFromPath) {
       nav(`/c/${categoryFromPath}`);
     } else if (cat) {
@@ -662,53 +671,6 @@ export default function Listing() {
 
     setMobileFiltersOpen(false);
   };
-
-  const hasActiveFilters =
-    search ||
-    subcategory ||
-    priceFrom ||
-    priceTo ||
-    location ||
-    region ||
-    sort !== "new" ||
-    appliedDraft.areaFrom ||
-    appliedDraft.areaTo ||
-    appliedDraft.floorFrom ||
-    appliedDraft.floorTo ||
-    appliedDraft.floorNotFirst ||
-    appliedDraft.floorNotLast ||
-    appliedDraft.sellerType ||
-    appliedDraft.pricePerSqmFrom ||
-    appliedDraft.pricePerSqmTo ||
-    appliedDraft.checkIn ||
-    appliedDraft.checkOut ||
-    appliedDraft.guests ||
-    appliedDraft.yearFrom ||
-    appliedDraft.yearTo ||
-    appliedDraft.mileageFrom ||
-    appliedDraft.mileageTo ||
-    appliedDraft.onlyWithPhotos ||
-    appliedDraft.verifiedOnly ||
-    Object.keys(activeSpecs).length > 0;
-
-  const activeFilterCount =
-    Number(Boolean(search)) +
-    Number(Boolean(subcategory)) +
-    Number(Boolean(priceFrom || priceTo)) +
-    Number(Boolean(location || region)) +
-    Number(sort !== "new") +
-    Number(Boolean(appliedDraft.areaFrom || appliedDraft.areaTo)) +
-    Number(Boolean(appliedDraft.floorFrom || appliedDraft.floorTo)) +
-    Number(Boolean(appliedDraft.floorNotFirst || appliedDraft.floorNotLast)) +
-    Number(Boolean(appliedDraft.sellerType)) +
-    Number(Boolean(appliedDraft.pricePerSqmFrom || appliedDraft.pricePerSqmTo)) +
-    Number(Boolean(appliedDraft.checkIn || appliedDraft.checkOut)) +
-    Number(Boolean(appliedDraft.guests)) +
-    Number(Boolean(appliedDraft.yearFrom || appliedDraft.yearTo)) +
-    Number(Boolean(appliedDraft.mileageFrom || appliedDraft.mileageTo)) +
-    Number(Boolean(appliedDraft.onlyWithPhotos)) +
-    Number(Boolean(appliedDraft.verifiedOnly)) +
-    Object.keys(activeSpecs).length;
 
   const showSubcategoryChips =
     Boolean(effectiveListingCat) && availableSubcategories.length > 0;
@@ -722,6 +684,24 @@ export default function Listing() {
     }),
     [t]
   );
+
+  const appliedFilters = getAppliedListingFilters(appliedDraft, t, sortLabels, {
+    categoryInPath: Boolean(categoryFromPath) || isRealEstate,
+  });
+  const activeFilterCount = appliedFilters.length;
+  const hasActiveFilters = activeFilterCount > 0;
+
+  function removeFilter(filter) {
+    if (filter.fields.includes("cat")) {
+      const { search, priceFrom, priceTo, location, region, sort, onlyWithPhotos, verifiedOnly } = appliedDraft;
+      const query = new URLSearchParams(buildListingParams({
+        search, priceFrom, priceTo, location, region, sort, onlyWithPhotos, verifiedOnly,
+      }));
+      nav(query.size ? `/listing?${query}` : "/listing");
+      return;
+    }
+    applyFilters(filter.remove(appliedDraft));
+  }
 
   const updatedLabel = React.useMemo(() => {
     if (!items.length) return "";
@@ -790,7 +770,8 @@ export default function Listing() {
   );
 
   return (
-    <div className="container-x py-4 xs:py-6 animate-fade-in">
+    <div className="container-x market-catalog py-4 xs:py-6"
+      onClickCapture={saveCatalogScroll}>
       {isRealEstate && (
         <div className="mb-5 space-y-5 lg:hidden">
           <Breadcrumbs items={breadcrumbItems} />
@@ -879,7 +860,7 @@ export default function Listing() {
             <Breadcrumbs items={breadcrumbItems} />
           </div>
 
-          <div className="catalog-head px-1">
+          <div className="catalog-head">
             <div className="min-w-0">
               <h1 className="catalog-title">{pageTitle}</h1>
 
@@ -904,37 +885,6 @@ export default function Listing() {
                       .join(" · ")}
               </p>
 
-            {isDailyListing &&
-              (appliedDraft.checkIn ||
-                appliedDraft.checkOut ||
-                appliedDraft.guests) && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {effectiveLocation && (
-                    <span className="chip chip-active text-xs">
-                      {effectiveLocation}
-                    </span>
-                  )}
-                  {appliedDraft.checkIn && appliedDraft.checkOut && (
-                    <span className="chip chip-active text-xs">
-                      {new Date(`${appliedDraft.checkIn}T12:00:00`).toLocaleDateString("ru-RU", {
-                        day: "numeric",
-                        month: "short",
-                      })}{" "}
-                      –{" "}
-                      {new Date(`${appliedDraft.checkOut}T12:00:00`).toLocaleDateString("ru-RU", {
-                        day: "numeric",
-                        month: "short",
-                      })}
-                      {stayNights > 0 && ` · ${formatNightsLabel(stayNights, t)}`}
-                    </span>
-                  )}
-                  {appliedDraft.guests && (
-                    <span className="chip chip-active text-xs">
-                      {appliedDraft.guests === "1" ? "1 гость" : `${appliedDraft.guests} гостей`}
-                    </span>
-                  )}
-                </div>
-              )}
           </div>
 
           {!isRealEstate && (
@@ -950,13 +900,13 @@ export default function Listing() {
             />
           )}
 
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:hidden">
+          <div className="market-catalog__mobile-actions lg:hidden">
             {isRealEstate ? (
               <>
                 <button
                   type="button"
                   onClick={() => setReMoreFiltersOpen(true)}
-                  className="mobile-btn border bg-white hover:bg-mist"
+                  className="btn btn-secondary market-catalog__filter-button"
                 >
                   <SlidersHorizontal size={18} />
                   {t("listing.moreFilters")}
@@ -981,8 +931,12 @@ export default function Listing() {
                 />
                 <button
                   type="button"
-                  onClick={() => setMobileFiltersOpen(true)}
-                  className="mobile-btn border bg-white hover:bg-mist"
+                  ref={filterTrigger}
+                  onClick={() => {
+                    setDraft(appliedDraft);
+                    setMobileFiltersOpen(true);
+                  }}
+                  className="btn btn-secondary market-catalog__filter-button"
                 >
                   <SlidersHorizontal size={18} />
                   {t("listing.filters")}
@@ -996,6 +950,12 @@ export default function Listing() {
             )}
           </div>
         </div>
+
+        <AppliedListingFilters
+          filters={appliedFilters}
+          onRemove={removeFilter}
+          onReset={resetFilters}
+        />
 
         {showSubcategoryChips && (
           <div className="listing-sticky-chips">
@@ -1095,6 +1055,7 @@ export default function Listing() {
                   key={id}
                   item={ad}
                   nights={isDailyListing ? stayNights : 0}
+                  fromResults
                 />
               );
             }
@@ -1104,6 +1065,7 @@ export default function Listing() {
                 key={id}
                 item={ad}
                 trackSource="listing"
+                fromResults
                 layout={catalogView === "list" ? "list" : "grid"}
               />
             );
@@ -1123,29 +1085,32 @@ export default function Listing() {
       </div>
 
       {mobileFiltersOpen && !isRealEstate && (
-        <>
-          <button
-            type="button"
-            aria-label={t("a11y.closeFilters")}
-            className="sheet-backdrop lg:hidden"
-            onClick={() => setMobileFiltersOpen(false)}
-          />
-
-          <div
-            className="sheet lg:hidden"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("listing.filters")}
+          <dialog
+            ref={filtersDialog}
+            className="sheet market-filter-sheet"
+            aria-labelledby="catalog-filter-title"
+            onCancel={(event) => {
+              event.preventDefault();
+              setMobileFiltersOpen(false);
+            }}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                const box = event.currentTarget.getBoundingClientRect();
+                if (event.clientY < box.top || event.clientX < box.left || event.clientX > box.right) {
+                  setMobileFiltersOpen(false);
+                }
+              }
+            }}
           >
             <div className="sheet__handle" aria-hidden="true" />
 
             <div className="sheet__header">
-              <h2 className="text-lg font-semibold text-ink">{t("listing.filters")}</h2>
+              <h2 id="catalog-filter-title" className="text-lg font-semibold text-ink">{t("listing.filters")}</h2>
 
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
-                className="btn-ghost p-2"
+                className="btn btn-ghost p-2"
                 aria-label={t("common.close")}
               >
                 <X size={18} />
@@ -1187,7 +1152,7 @@ export default function Listing() {
               <button
                 type="button"
                 onClick={() => applyFilters()}
-                className="inline-flex flex-1 justify-center items-center gap-2 h-11 px-5 rounded-xl bg-sun text-white hover:bg-sun-600 transition text-sm font-semibold shadow-sm sm:flex-none sm:min-w-[12rem]"
+                className="btn btn-primary flex-1"
               >
                 <Search size={16} />
                 {previewLoading
@@ -1197,8 +1162,7 @@ export default function Listing() {
                     })}
               </button>
             </div>
-          </div>
-        </>
+          </dialog>
       )}
 
       {isRealEstate && (

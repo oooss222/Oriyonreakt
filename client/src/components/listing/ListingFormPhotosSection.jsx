@@ -73,7 +73,7 @@ export default function ListingFormPhotosSection({
   previews,
   isDragOver,
   compressing = false,
-  invalid = false,
+  error = "",
   onDragOver,
   onDragLeave,
   onDrop,
@@ -88,16 +88,10 @@ export default function ListingFormPhotosSection({
 }) {
   const { t } = useI18n();
   const canAdd = photosCount < photoLimit && !compressing;
-  const emptyCount = canAdd
-    ? Math.max(
-        0,
-        Math.min(photoLimit, photosCount === 0 ? 3 : 6) - (photosCount + 1)
-      )
-    : 0;
 
   return (
     <div
-      className={`listing-form-card ${invalid ? "listing-form-card--invalid" : ""}`}
+      className={`listing-form-card ${error ? "listing-form-card--invalid" : ""}`}
       data-field="photos"
     >
       <div className="listing-form-card__head">
@@ -158,56 +152,24 @@ export default function ListingFormPhotosSection({
             />
           ))}
 
-          {canAdd ? (
+          {canAdd && (
             <label className="listing-form-slot listing-form-slot--add">
-              {compressing ? (
-                <span className="text-xs text-ink-400 px-2 text-center">
-                  {t("listing.photosCompressing")}
-                </span>
-              ) : (
-                <>
-                  <Camera className="w-6 h-6" />
-                  <span>{t("listing.photosAdd")}</span>
-                  <Plus className="w-4 h-4" />
-                </>
-              )}
+              <Camera className="h-6 w-6" aria-hidden="true" />
+              <span>{t("listing.photosAdd")}</span>
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <input
                 type="file"
                 accept="image/*,.heic,.heif"
                 multiple
                 onChange={onInputFiles}
-                className="hidden"
-                disabled={compressing}
+                className="sr-only"
               />
             </label>
-          ) : null}
-
-          {Array.from({ length: emptyCount }).map((_, index) => (
-            <label
-              key={`empty-${index}`}
-              className="listing-form-slot listing-form-slot--empty"
-            >
-              <Plus className="w-5 h-5" aria-hidden />
-              <span className="sr-only">{t("listing.photosAdd")}</span>
-              <input
-                type="file"
-                accept="image/*,.heic,.heif"
-                multiple
-                onChange={onInputFiles}
-                className="hidden"
-                disabled={compressing}
-              />
-            </label>
-          ))}
+          )}
         </div>
 
-        {invalid ? (
-          <p className="listing-form-field-error" role="alert">
-            {minPhotos === 1
-              ? t("form.validationPhotoMin1")
-              : t("form.validationPhotoMin", { min: minPhotos })}
-          </p>
-        ) : null}
+        {compressing && <p role="status">{t("listing.photosCompressing")}</p>}
+        {error && <p className="listing-form-field-error" role="alert">{error}</p>}
 
         {previews.length > 0 ? (
           <button

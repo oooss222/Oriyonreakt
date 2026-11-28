@@ -83,10 +83,7 @@ export default function ListingFormSpecFields({
 
   const locked = specs.filter((row) => row.locked);
   const unlocked = specs.filter((row) => !row.locked);
-  const primaryLocked = locked.slice(0, 4);
-  const extraLocked = locked.slice(4);
-  const visibleLocked = showMore ? locked : primaryLocked;
-  const visible = [...visibleLocked, ...(showMore ? unlocked : [])];
+  const visible = showMore ? [...locked, ...unlocked] : locked;
 
   return (
     <div className="listing-form-spec-list" data-field="specs">
@@ -190,17 +187,18 @@ export default function ListingFormSpecFields({
         );
       })}
 
-      {extraLocked.length > 0 || unlocked.length > 0 ? (
+      {unlocked.length > 0 ? (
         <div className="px-4 py-3 border-t border-ink/8">
           <button
             type="button"
             onClick={() => setShowMore((v) => !v)}
+            aria-expanded={showMore}
             className="text-sm font-semibold text-sun hover:text-sun-700"
           >
             {showMore
               ? t("listing.specsShowLess")
               : t("listing.specsShowMore", {
-                  count: extraLocked.length + unlocked.length,
+                  count: unlocked.length,
                 })}
           </button>
         </div>

@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { MapPin } from "lucide-react";
 import ListingCardMedia from "./ListingCardMedia";
 import ListingCardFooter from "./ListingCardFooter";
 import { getListingCardLinkProps } from "../lib/listingCardNav";
@@ -15,6 +16,7 @@ function ListingCard({
   className = "",
   style,
   layout = "grid",
+  fromResults = false,
 }) {
   const { t } = useI18n();
   const listingId = item?.id || item?._id;
@@ -26,7 +28,8 @@ function ListingCard({
   return (
     <Link
       {...linkProps}
-      className={`listing-card group focus:outline-none focus:ring-2 focus:ring-sun/40 ${
+      state={fromResults ? { fromResults } : undefined}
+      className={`listing-card market-listing-card group focus:outline-none focus:ring-2 focus:ring-sun/40 ${
         layout === "list" ? "listing-card--horizontal" : ""
       } ${viewed ? "listing-card--viewed" : ""} ${getPromotionCardClass(
         {
@@ -49,11 +52,12 @@ function ListingCard({
       />
 
       <div className="listing-card__body">
-        <span className="listing-card__location">{location}</span>
-
-        <h3 className="listing-card__title">{title}</h3>
-
         <ListingCardFooter item={item} listingId={listingId} />
+        <h3 className="listing-card__title">{title}</h3>
+        <span className="listing-card__location">
+          <MapPin size={13} aria-hidden="true" />
+          <span>{location}</span>
+        </span>
       </div>
     </Link>
   );

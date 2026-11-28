@@ -19,6 +19,8 @@ export default function ListingFormPublicationSidebar({
   previewItem = null,
   moderationHint = null,
   progressLabel = "",
+  showPublish = true,
+  resetDisabled = saving,
 }) {
   const { t } = useI18n();
 
@@ -92,6 +94,8 @@ export default function ListingFormPublicationSidebar({
           </div>
         ) : null}
 
+        {showPublish && (
+          <>
         <button
           type="submit"
           disabled={!canPublish || saving}
@@ -115,10 +119,13 @@ export default function ListingFormPublicationSidebar({
         {!canPublish && publishHint ? (
           <p className="text-xs text-ink-400">{publishHint}</p>
         ) : null}
+          </>
+        )}
 
         <button
           type="button"
           onClick={onReset}
+          disabled={resetDisabled}
           className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-ink/10 px-4 py-2.5 text-sm font-medium text-ink-600 hover:bg-mist transition"
         >
           <RotateCcw className="w-4 h-4" />
