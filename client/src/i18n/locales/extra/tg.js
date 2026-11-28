@@ -668,6 +668,7 @@ export default {
     specsEmptyState: "Хусусиятҳо илова нашудаанд.",
   },
   location: {
+    khujand: "Хуҷанд",
     dushanbe: "Душанбе",
   },
   policy: {

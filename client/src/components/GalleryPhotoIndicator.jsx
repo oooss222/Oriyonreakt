@@ -35,6 +35,7 @@ export default function GalleryPhotoIndicator({
           const isActive = index === activeIndex;
 
           const selectPhoto = (event) => {
+            event.preventDefault();
             event.stopPropagation();
             onSelect?.(index);
           };
@@ -46,7 +47,7 @@ export default function GalleryPhotoIndicator({
               role="tab"
               aria-selected={isActive}
               aria-label={t("listing.photoCounter", { current: index + 1, total })}
-              onClick={interaction === "click" ? selectPhoto : undefined}
+              onClick={selectPhoto}
               onMouseEnter={interaction === "hover" ? selectPhoto : undefined}
               className={`group relative min-w-0 flex-1 overflow-hidden rounded-full bg-white/35 backdrop-blur-sm transition-all duration-300 hover:bg-white/50 ${
                 isCompact ? "h-1" : "h-2"

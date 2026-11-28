@@ -23,15 +23,6 @@ export default function ListingCardOverlays({
 
   return (
     <>
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-12 bg-gradient-to-b from-black/30 to-transparent"
-        aria-hidden
-      />
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-10 bg-gradient-to-t from-black/25 to-transparent"
-        aria-hidden
-      />
-
       <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-4.5rem)]">
         <PromotionBadgeGroup vip={vip} top={top} size="sm" />
       </div>
@@ -52,7 +43,7 @@ export default function ListingCardOverlays({
 
       {(viewCount > 0 || morePhotos > 0 || photos > 0) && (
         <div
-          className={`absolute inset-x-0 z-10 flex items-center justify-between gap-2 px-2 ${
+          className={`pointer-events-none absolute inset-x-0 z-10 flex items-center justify-between gap-2 px-2 ${
             compactBottom ? "bottom-5 pb-0" : "bottom-0 p-2"
           }`}
         >

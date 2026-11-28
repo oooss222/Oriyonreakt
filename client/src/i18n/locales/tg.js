@@ -1,7 +1,11 @@
 export default {
   marketplace: {
-    buyTitle: "Чизи лозимро ёбед.",
-    sellTitle: "Моли худро фурӯшед.",
+    noPhoto: "Бе акс",
+    listings: "Эълонҳо",
+    recommended: "Пешниҳодҳо",
+    firstTitle: "Аввалин эълонро ҷойгир кунед",
+    firstHint: "Феҳрист ҳоло холӣ аст. Акс ва нархро илова кунед. Пас аз санҷиш эълони шумо дар ин ҷо пайдо мешавад.",
+    wholeCountry: "Тамоми Тоҷикистон",
     marketLocation: "Эълонҳо дар Тоҷикистон",
     footerSell: "Чизе барои фурӯш доред?",
     allCategories: "Ҳамаи категорияҳо",

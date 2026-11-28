@@ -15,14 +15,14 @@ import { arrangePromotionFeed } from "../lib/listingSort";
 import { buildFeedWithAds } from "../lib/adFeed";
 import { usePageMeta } from "../lib/usePageMeta";
 import { REAL_ESTATE_CAT, DEFAULT_REAL_ESTATE_BROWSE_PATH } from "../data/realEstate";
-import { ArrowRight, PlusCircle, Tag } from "lucide-react";
+import { Plus } from "lucide-react";
 
 function SectionHeading({ title, to, action }) {
   return (
     <div className="market-section-heading">
       <h2>{title}</h2>
       <Link to={to} className="market-link">
-        {action} <ArrowRight size={17} aria-hidden="true" />
+        {action}
       </Link>
     </div>
   );
@@ -50,30 +50,56 @@ function RealEstateSection({ items }) {
   );
 }
 
-function ListingsSection({ title, items, linkTo = "/listing", feedAd = null, interval = 8 }) {
-  const { t } = useI18n();
+function ListingFeed({ items, feedAd, interval = 8 }) {
   const rows = buildFeedWithAds(items, feedAd, interval);
+  return (
+    <div className="listing-grid">
+      {rows.map((row, index) =>
+        row.type === "ad" ? (
+          <AdFeedCard key={`ad-${index}`} ad={row.item} />
+        ) : (
+          <ListingCard key={row.item.id || row.item._id} item={row.item} listings={items} trackSource="home" />
+        )
+      )}
+    </div>
+  );
+}
 
-  if (!items?.length) return null;
+function ListingsSection({ title, items, linkTo }) {
+  const { t } = useI18n();
+  if (!items.length) return null;
+  return (
+    <section className="space-y-4">
+      <SectionHeading title={title} to={linkTo} action={t("home.viewAll")} />
+      <ListingFeed items={items} />
+    </section>
+  );
+}
+
+function BrowseFeed({ newest, recommended, viewed, feedAd, interval }) {
+  const { t } = useI18n();
+  const [selection, setSelection] = React.useState("new");
+  const feeds = [
+    { id: "new", label: t("home.newListings"), items: newest },
+    { id: "recommended", label: t("marketplace.recommended"), items: recommended },
+    { id: "viewed", label: t("home.viewed"), items: viewed },
+  ].filter((feed) => feed.items.length);
+  const active = feeds.find((feed) => feed.id === selection) || feeds[0];
 
   return (
-    <section className="space-y-4 animate-fade-in-up">
-      <SectionHeading title={title} to={linkTo} action={t("home.viewAll")} />
-
-      <div className="listing-grid">
-        {rows.map((row, index) =>
-          row.type === "ad" ? (
-            <AdFeedCard key={`ad-${index}`} ad={row.item} />
-          ) : (
-          <ListingCard
-            key={row.item.id || row.item._id}
-            item={row.item}
-            listings={items}
-            trackSource="home"
-          />
-          )
-        )}
+    <section className="market-browse-feed" aria-labelledby="market-feed-title">
+      <div className="market-section-heading">
+        <h2 id="market-feed-title">{t("marketplace.listings")}</h2>
+        <Link to="/listing" className="market-link">{t("footer.allListings")}</Link>
       </div>
+      <div className="market-feed-switch" role="group" aria-labelledby="market-feed-title">
+        {feeds.map(({ id, label }) => (
+          <button key={id} type="button" aria-pressed={active.id === id} onClick={() => setSelection(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <ListingFeed items={active.items} feedAd={active.id === "new" ? feedAd : null} interval={interval} />
     </section>
   );
 }
@@ -82,7 +108,6 @@ export default function Home() {
   const { t } = useI18n();
   const [forYou, setForYou] = React.useState([]);
   const [recentlyViewed, setRecentlyViewed] = React.useState([]);
-  const [personalized, setPersonalized] = React.useState(false);
   const [listings, setListings] = React.useState([]);
   const [realEstateListings, setRealEstateListings] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
@@ -132,14 +157,13 @@ export default function Home() {
           setForYou(
             Array.isArray(recommendations?.blocks?.forYou)
               ? recommendations.blocks.forYou
-              : catalogList.slice(0, 20)
+              : []
           );
           setRecentlyViewed(
             Array.isArray(recommendations?.blocks?.recentlyViewed)
               ? recommendations.blocks.recentlyViewed
               : []
           );
-          setPersonalized(Boolean(recommendations?.personalized));
           setRealEstateListings(Array.isArray(realEstate) ? realEstate : []);
         }
       } catch (e) {
@@ -160,7 +184,7 @@ export default function Home() {
     };
   }, [reloadKey, t]);
 
-  const hotListings = (forYou.length ? forYou : listings).slice(0, 10);
+  const recommendedListings = forYou.slice(0, 10);
 
   const electronicsListings = arrangePromotionFeed(
     listings.filter((item) => item.cat === "electronics")
@@ -184,7 +208,7 @@ export default function Home() {
   const homeFeed = useAdCreatives("feed_native", { eager: true });
 
   return (
-    <div className="page-shell">
+    <div className="page-shell market-home-page">
       <div className="container-x market-home">
         <HomeBrowse />
         <div>
@@ -205,39 +229,25 @@ export default function Home() {
           {!loading && !error && (
             <>
               {listings.length === 0 ? (
-                <div className="surface-panel p-8 text-center">
-                  <div className="mx-auto w-14 h-14 rounded-2xl bg-sun-50 grid place-items-center mb-3 ring-1 ring-sun/15">
-                    <Tag className="text-sun" />
+                <section className="market-first-listing" aria-labelledby="market-first-title">
+                  <div className="market-first-listing__content">
+                    <h2 id="market-first-title">{t("marketplace.firstTitle")}</h2>
+                    <p>{t("marketplace.firstHint")}</p>
+                    <Link to="/add" className="btn btn-primary">
+                      <Plus size={18} aria-hidden="true" />
+                      {t("footer.postListing")}
+                    </Link>
                   </div>
-
-                  <div className="font-display font-semibold text-ink">
-                    {t("home.noPublished")}
-                  </div>
-
-                  <p className="text-sm text-ink-400 mt-1">
-                    {t("home.noPublishedHint")}
-                  </p>
-
-                  <Link
-                    to="/add"
-                    className="btn btn-primary mt-4"
-                  >
-                    <PlusCircle size={18} />
-                    {t("footer.postListing")}
-                  </Link>
-                </div>
+                  <img src="/img/first-listing.webp" width="1040" height="693" alt="" decoding="async" />
+                </section>
               ) : (
                 <div className="market-home-feed">
-                  <ListingsSection
-                    title={t("home.newListings")}
-                    items={newestListings}
+                  <BrowseFeed
+                    newest={newestListings}
+                    recommended={recommendedListings}
+                    viewed={recentlyViewed}
                     feedAd={homeFeed.items[0] || null}
                     interval={homeFeed.interval || 8}
-                  />
-                  <ListingsSection title={t("home.viewed")} items={recentlyViewed} />
-                  <ListingsSection
-                    title={t(personalized ? "home.pickedForYou" : "home.hotDeals")}
-                    items={hotListings}
                   />
                   <RealEstateSection items={realEstateListings} />
                   <AdSlot placement="home_mid" className="overflow-hidden rounded-3xl" />

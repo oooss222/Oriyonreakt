@@ -1,4 +1,6 @@
 import React from "react";
+import { Link } from "react-router-dom";
+import { ImageOff } from "lucide-react";
 import ListingCardOverlays from "./ListingCardOverlays";
 import GalleryPhotoIndicator from "./GalleryPhotoIndicator";
 import { getListingImages } from "../lib/media";
@@ -16,6 +18,7 @@ export default function ListingCardMedia({
   className = "listing-card__media",
   photoCount = 0,
   showFavorite = true,
+  linkProps,
 }) {
   const { t } = useI18n();
   const listingId = item?.id || item?._id;
@@ -24,6 +27,7 @@ export default function ListingCardMedia({
     [item]
   );
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [failedImage, setFailedImage] = React.useState(null);
   const touchStartX = React.useRef(null);
 
   React.useEffect(() => {
@@ -89,6 +93,22 @@ export default function ListingCardMedia({
     });
   };
 
+  const image = images[activeIndex] || images[0];
+  const photo = image && image !== failedImage ? (
+    <img
+      src={image}
+      alt={item?.title || t("listing.title")}
+      loading="lazy"
+      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+      onError={() => setFailedImage(image)}
+    />
+  ) : (
+    <span className="market-photo-missing">
+      <ImageOff size={25} aria-hidden="true" />
+      <span>{t("marketplace.noPhoto")}</span>
+    </span>
+  );
+
   return (
     <div
       className={`${className} ${getPromotionMediaClass({ vip, top })}`.trim()}
@@ -97,15 +117,16 @@ export default function ListingCardMedia({
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
-      <img
-        src={images[activeIndex] || images[0]}
-        alt={item?.title || t("listing.title")}
-        loading="lazy"
-        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-        onError={(e) => {
-          e.currentTarget.src = "/img/placeholder.jpg";
-        }}
-      />
+      {linkProps ? (
+        <Link
+          {...linkProps}
+          className="block h-full w-full"
+          tabIndex={-1}
+          aria-label={item?.title || t("listing.title")}
+        >
+          {photo}
+        </Link>
+      ) : photo}
 
       <ListingCardOverlays
         views={views}
