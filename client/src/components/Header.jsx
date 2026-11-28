@@ -20,6 +20,7 @@ import { subscribeModerationQueue } from "../lib/moderationSocket";
 import { useUnreadCount } from "../lib/unread";
 import CategoryStrip from "./CategoryStrip";
 import HeaderSearchSuggestions from "./HeaderSearchSuggestions";
+import MarketplaceWordmark from "./MarketplaceWordmark";
 import LanguageSwitcher from "./LanguageSwitcher";
 import UnreadBadge from "./UnreadBadge";
 import { useI18n } from "../i18n";
@@ -225,12 +226,15 @@ export default function Header({ variant = "full" }) {
     <>
       <header className="market-header sticky top-0 z-50">
         <div className="container-x">
-        <div className="hidden min-h-[4.5rem] items-center gap-4 lg:flex">
-          <Link to="/" className="market-wordmark" aria-label="Diyor.tj">
-            Diyor<span>.tj</span>
-          </Link>
+        <div className="market-header__desktop hidden min-h-[4.5rem] items-center gap-4 lg:flex">
+          <MarketplaceWordmark />
 
-          {onHome && <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>}
+          {onHome && (
+            <div className="market-header__browse">
+              <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>
+              <Link to="/sections" className="btn btn-ghost">{t("a11y.categories")}</Link>
+            </div>
+          )}
           {!isMinimal && !onHome ? (
             <div className="min-w-0 flex-1">{searchField(false)}</div>
           ) : (
@@ -342,7 +346,7 @@ export default function Header({ variant = "full" }) {
             )}
           </nav>
 
-          <Link to="/add" className="btn btn-primary shrink-0">
+          <Link to="/add" className="btn btn-primary market-post-button shrink-0">
             <PlusCircle size={17} />
             {t("header.addListing")}
           </Link>
@@ -350,9 +354,7 @@ export default function Header({ variant = "full" }) {
 
         <div className="space-y-2 py-2 lg:hidden">
           <div className="flex min-h-10 items-center gap-2">
-            <Link to="/" className="market-wordmark" aria-label="Diyor.tj">
-              Diyor<span>.tj</span>
-            </Link>
+            <MarketplaceWordmark />
             <div className="flex-1" />
             {isMinimal ? (
               <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>
@@ -368,7 +370,7 @@ export default function Header({ variant = "full" }) {
             )}
             <LanguageSwitcher />
             {onHome && (
-              <Link to="/add" className="btn btn-primary">
+              <Link to="/add" className="btn btn-primary market-post-button">
                 <PlusCircle size={17} />
                 {t("nav.add")}
               </Link>

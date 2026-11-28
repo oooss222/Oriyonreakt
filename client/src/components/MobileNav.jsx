@@ -58,7 +58,7 @@ export default function MobileNav({ showPolicyLink = false }) {
   return (
     <nav
       data-mobile-nav
-      className="fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-ink/10 bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/90 pb-[max(env(safe-area-inset-bottom),0px)]"
+      className="market-mobile-nav fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-ink/10 bg-white/95 backdrop-blur-md supports-[backdrop-filter]:bg-white/90 pb-[max(env(safe-area-inset-bottom),0px)]"
       aria-label={t("nav.mobileNav")}
     >
       {showPolicyLink ? (
@@ -101,7 +101,7 @@ export default function MobileNav({ showPolicyLink = false }) {
                 <Icon size={highlight ? 22 : 20} />
                 {showBadge && <UnreadBadge count={unreadCount} ringed />}
               </span>
-              <span className="truncate w-full text-center leading-none">
+              <span className="w-full text-center leading-tight">
                 {label}
               </span>
             </Link>

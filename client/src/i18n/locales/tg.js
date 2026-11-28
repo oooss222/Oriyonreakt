@@ -1,7 +1,9 @@
 export default {
   marketplace: {
-    homeTitle: "Чизи дилхоҳатонро дар Diyor ёбед",
-    searchExample: "Масалан, ноутбук ё диван",
+    buyTitle: "Чизи лозимро ёбед.",
+    sellTitle: "Моли худро фурӯшед.",
+    marketLocation: "Эълонҳо дар Тоҷикистон",
+    footerSell: "Чизе барои фурӯш доред?",
     allCategories: "Ҳамаи категорияҳо",
     appliedFilters: "Филтрҳои интихобшуда",
     removeFilter: "Филтри «{{filter}}»-ро бардоред",

@@ -253,7 +253,7 @@ export default {
     emailSend: "could not send email",
   },
   notFound: {
-    title: "Page not found (404)",
+    title: "Page not found",
     body: "Check the address or return to the home page.",
     home: "Go home",
   },
@@ -273,7 +273,7 @@ export default {
     promotionDesc: "Boost listings to TOP and VIP from your account or listing page.",
     heroAria: "Diyor.tj hero",
     heroLead: "Buy and sell in Tajikistan — real estate, cars, tech, and services.",
-    heroSearchPlaceholder: "What are you looking for?",
+    heroSearchPlaceholder: "Search listings",
     trustModeration: "Listing review",
     trustAccount: "Personal account",
     trustPromotion: "VIP & TOP",

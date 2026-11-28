@@ -9,12 +9,12 @@
     --radius: 1rem;
     --radius-sm: 0.75rem;
     --radius-lg: 1.25rem;
-    --ink: #1c1b1a;
-    --sun: #ba4400;
+    --ink: #17152a;
+    --sun: #4c39d0;
     --lagoon: #0e7c7b;
-    --mist: #f7f6f3;
+    --mist: #f6f5fa;
     --paper: #ffffff;
-    --line: rgb(28 27 26 / 0.1);
+    --line: rgb(32 23 69 / 0.12);
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
@@ -56,7 +56,7 @@
   }
 
   ::selection {
-    background: rgb(255 106 0 / 0.2);
+    background: rgb(76 57 208 / 0.2);
     color: var(--ink);
   }
 

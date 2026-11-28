@@ -1,7 +1,9 @@
 export default {
   marketplace: {
-    homeTitle: "Найдите своё на Diyor",
-    searchExample: "Например, ноутбук или диван",
+    buyTitle: "Покупайте нужное.",
+    sellTitle: "Продавайте своё.",
+    marketLocation: "Объявления в Таджикистане",
+    footerSell: "Есть что продать?",
     allCategories: "Все категории",
     appliedFilters: "Применённые фильтры",
     removeFilter: "Убрать фильтр «{{filter}}»",
