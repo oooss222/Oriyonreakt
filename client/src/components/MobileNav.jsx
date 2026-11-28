@@ -83,10 +83,10 @@ export default function MobileNav({ showPolicyLink = false }) {
               aria-current={active ? "page" : undefined}
               className={`relative flex min-h-16 min-w-0 flex-col items-center justify-end gap-0.5 px-0.5 pb-1.5 text-[11px] font-semibold transition-colors duration-200 sm:text-xs ${
                 active
-                  ? "text-sun"
+                  ? "text-sun-800"
                   : highlight
-                  ? "text-sun"
-                  : "text-ink-400"
+                  ? "text-sun-800"
+                  : "text-ink-500"
               }`}
             >
               <span

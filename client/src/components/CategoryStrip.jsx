@@ -35,22 +35,13 @@ export default function CategoryStrip({ compact = false }) {
     updateScrollState();
 
     const onScroll = () => updateScrollState();
-    const onWheel = (event) => {
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      if (el.scrollWidth <= el.clientWidth) return;
-      event.preventDefault();
-      el.scrollLeft += event.deltaY;
-    };
-
     el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("wheel", onWheel, { passive: false });
 
     const resizeObserver = new ResizeObserver(updateScrollState);
     resizeObserver.observe(el);
 
     return () => {
       el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("wheel", onWheel);
       resizeObserver.disconnect();
     };
   }, [updateScrollState]);
@@ -64,7 +55,7 @@ export default function CategoryStrip({ compact = false }) {
   };
 
   return (
-    <div className="border-t border-white/10 bg-ink-800">
+    <div className={compact ? "market-category-bar" : "market-category-grid"}>
       <div className={`category-strip ${compact ? "category-strip--compact" : ""}`}>
         {canPrev && (
           <button
@@ -98,6 +89,7 @@ export default function CategoryStrip({ compact = false }) {
                 key={cat.slug}
                 to={cat.landingPath}
                 title={fullLabel}
+                aria-current={active ? "page" : undefined}
                 className={`category-strip__item group ${
                   active ? "category-strip__item--active" : ""
                 }`}
@@ -109,12 +101,7 @@ export default function CategoryStrip({ compact = false }) {
                     loading="lazy"
                     draggable={false}
                     className="category-strip__img"
-                    onError={(e) => {
-                      e.currentTarget.src = "/img/placeholder.jpg";
-                    }}
                   />
-                  <div className="category-strip__shade" />
-                  {active && <span className="category-strip__dot" />}
                 </div>
 
                 <span className="category-strip__label">{label}</span>

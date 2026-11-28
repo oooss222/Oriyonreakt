@@ -58,11 +58,9 @@ import ListingGuidedForm, {
 import { useI18n } from "../i18n";
 import {
   Info,
-  Tag,
   PencilLine,
   ListChecks,
   MapPin,
-  Pencil,
 } from "lucide-react";
 
 const LISTING_FORM_ID = "listing-form";
@@ -107,6 +105,7 @@ export default function ListingForm({
   const [files, setFiles] = React.useState([]);
   const [previews, setPreviews] = React.useState([]);
   const [err, setErr] = React.useState("");
+  const [photoError, setPhotoError] = React.useState("");
   const [loading, setLoading] = React.useState(isEdit);
   const [saving, setSaving] = React.useState(false);
   const [isDragOver, setIsDragOver] = React.useState(false);
@@ -314,6 +313,7 @@ export default function ListingForm({
   };
 
   const onFiles = async (list) => {
+    if (compressing || saving) return;
     const photoLimit = getListingPhotoLimit(form.cat);
     const arr = Array.from(list || []).filter((file) =>
       file.type.startsWith("image/") || /\.heic$/i.test(file.name || "")
@@ -322,13 +322,11 @@ export default function ListingForm({
     const total = existingImages.length + files.length + arr.length;
 
     if (total > photoLimit) {
-      setErr(t("form.maxPhotos", { count: photoLimit }));
-      setInvalidField("photos");
+      setPhotoError(t("form.maxPhotos", { count: photoLimit }));
       return;
     }
 
-    setErr("");
-    setInvalidField("");
+    setPhotoError("");
     setCompressing(true);
 
     try {
@@ -355,7 +353,7 @@ export default function ListingForm({
           setExistingImages((current) =>
             [...current, ...urls].slice(0, photoLimit)
           );
-          setErr(heicWarning);
+          setPhotoError(heicWarning);
           return;
         } catch (uploadError) {
           // Keep photos locally if upload fails; user can retry on submit
@@ -365,7 +363,7 @@ export default function ListingForm({
               photoLimit - existingImages.length
             )
           );
-          setErr(
+          setPhotoError(
             getListingFormErrorMessage(
               uploadError,
               t,
@@ -379,9 +377,9 @@ export default function ListingForm({
       setFiles((current) =>
         [...current, ...compressed].slice(0, photoLimit - existingImages.length)
       );
-      setErr(heicWarning);
+      setPhotoError(heicWarning);
     } catch (error) {
-      setErr(
+      setPhotoError(
         getListingFormErrorMessage(
           error,
           t,
@@ -460,6 +458,7 @@ export default function ListingForm({
   };
 
   const resetForm = () => {
+    setPhotoError("");
     if (isEdit && initialData) {
       const cat = initialData.cat || "transport";
       const catConfig = CATS[cat];
@@ -522,9 +521,12 @@ export default function ListingForm({
       return;
     }
 
+    if (saving || compressing) return;
+
     if (!isEdit && !hasPhone) {
       setErr(t("listing.phoneRequired"));
       setInvalidField("phone");
+      scrollToField("phone");
       return;
     }
 
@@ -602,6 +604,8 @@ export default function ListingForm({
       skipLeaveRef.current = true;
       onSuccess?.(result);
     } catch (error) {
+      const field = error?.details?.field;
+      setInvalidField(field === "subcategory" || field === "cat" ? "category" : field || "");
       setErr(
         getListingFormErrorMessage(
           error,
@@ -764,7 +768,7 @@ export default function ListingForm({
     ? form.subcategory.split(" — ").slice(1).join(" — ")
     : form.subcategory;
   const showNarrowLayout = !isEdit && !categoryPicked;
-  const showPageError = Boolean(err) && (!invalidField || invalidField === "phone");
+  const showPageError = Boolean(err) && (!invalidField || (!useGuidedWizard && !useRealEstateWizard));
 
   return (
     <div
@@ -773,33 +777,17 @@ export default function ListingForm({
       }`}
     >
       <div className="listing-form-header">
-        <div className="listing-form-badge">
-          {isEdit ? (
-            <>
-              <Pencil className="w-4 h-4" />
-              {t("listing.editing")}
-            </>
-          ) : (
-            <>
-              <Tag className="w-4 h-4" />
-              {t("listing.newBadge")}
-            </>
-          )}
-        </div>
-
         <h1 className="font-display text-2xl md:text-3xl font-bold tracking-tight text-ink">
           {isEdit ? t("listing.editForm") : t("listing.createForm")}
         </h1>
 
-        <p className="text-ink-400 text-sm md:text-base max-w-2xl">
-          {isEdit
-            ? t("listing.editHint")
-            : categoryPicked
-              ? t("listing.createHintForm")
-              : t("listing.createHint")}
-        </p>
+        {(isEdit || !categoryPicked) && (
+          <p className="max-w-2xl text-sm text-ink-400 md:text-base">
+            {t(isEdit ? "listing.editHint" : "listing.createHint")}
+          </p>
+        )}
 
-        {isEdit || categoryPicked ? (
+        {(isEdit || categoryPicked) && !useGuidedWizard && !useRealEstateWizard ? (
           <div className="listing-form-progress">
             <div
               className="listing-form-progress__bar"
@@ -838,6 +826,7 @@ export default function ListingForm({
             <button
               type="button"
               onClick={() => setCategoryPicked(false)}
+              disabled={saving || compressing}
               className="text-sm font-medium text-sun hover:text-sun-700"
             >
               {t("listing.changeCategory")}
@@ -914,6 +903,9 @@ export default function ListingForm({
           requirePhone={!isEdit}
           hasPhone={hasPhone}
           previewItem={previewItem}
+          invalidField={invalidField}
+          error={err}
+          photoError={photoError}
         />
       ) : useGuidedWizard ? (
         <ListingGuidedForm
@@ -948,6 +940,9 @@ export default function ListingForm({
           onSubmit={submit}
           formId={LISTING_FORM_ID}
           invalidField={invalidField}
+          error={err}
+          photoError={photoError}
+          saving={saving}
           previewItem={previewItem}
           isEdit={isEdit}
           requirePhone={!isEdit}
@@ -962,9 +957,11 @@ export default function ListingForm({
               subcategory={subcategoryLabel}
               checks={progressItems}
               progressLabel={progressLabel}
+              showPublish={false}
               canPublish={canPublish}
               publishHint={publishHint}
               saving={saving}
+              resetDisabled={saving || compressing}
               isEdit={isEdit}
               onReset={resetForm}
               requirePhone={!isEdit}
@@ -1141,6 +1138,7 @@ export default function ListingForm({
           </div>
 
           <ListingFormPhotosSection
+            error={photoError}
             photosCount={photosCount}
             photoLimit={photoLimit}
             minPhotos={minPhotos}
@@ -1214,7 +1212,7 @@ export default function ListingForm({
         isEdit={isEdit}
         publishHint={publishHint}
         onPublish={requestFormSubmit}
-        visible={isEdit || categoryPicked}
+        visible={(isEdit || categoryPicked) && !useGuidedWizard && !useRealEstateWizard}
       />
     </div>
   );

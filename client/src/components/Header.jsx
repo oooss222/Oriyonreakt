@@ -41,7 +41,7 @@ export default function Header({ variant = "full" }) {
   const [showSuggestions, setShowSuggestions] = React.useState(false);
   const [moderationCount, setModerationCount] = React.useState(0);
   const [compareCount, setCompareCount] = React.useState(0);
-  const [scrolled, setScrolled] = React.useState(false);
+
 
   const token = localStorage.getItem(TOKEN_KEY) || "";
 
@@ -54,6 +54,9 @@ export default function Header({ variant = "full" }) {
   }, []);
 
   const pathname = location.pathname;
+  const onHome = pathname === "/";
+  const showMobileSearch = !onHome && !isMinimal && pathname !== "/add"
+    && !pathname.startsWith("/edit/") && !pathname.startsWith("/ad/");
   const onMessagesPage = pathname === "/messages";
   const badgeCount = useUnreadCount(Boolean(token) && !onMessagesPage);
   const canModerate = canAccessModeration(user?.role);
@@ -89,21 +92,17 @@ export default function Header({ variant = "full" }) {
 
   const isBrowsePage =
     !isMinimal &&
-    (pathname === "/" ||
-    pathname === "/listing" ||
+    (pathname === "/listing" ||
     pathname === "/sections" ||
     pathname === "/realestate" ||
     pathname.startsWith("/realestate/") ||
     pathname.startsWith("/c/"));
 
-  const compactCategories = pathname !== "/";
-
+  const urlQuery = sp.get("search") || sp.get("q") || "";
   React.useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 48);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    setQ(urlQuery);
+    setShowSuggestions(false);
+  }, [pathname, urlQuery]);
 
   React.useEffect(() => {
     const syncCompare = () => {
@@ -173,110 +172,83 @@ export default function Header({ variant = "full" }) {
   );
 
   const searchField = (compact = false) => (
-    <div
-      className={`relative flex items-center w-full rounded-xl bg-ink-600 overflow-visible ring-1 ring-white/10 focus-within:ring-sun/70 transition ${
-        compact ? "min-w-0" : ""
-      }`}
-    >
-      <div className="flex items-center w-full rounded-xl overflow-hidden bg-ink-600">
-      <Search size={18} className="text-ink-300 shrink-0 ml-2 xs:ml-3 hidden xs:block" />
+    <form
+      className="market-search market-search--header"
+      role="search"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setShowSuggestions(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && showSuggestions) {
+          event.currentTarget.querySelector("input")?.focus();
+          setShowSuggestions(false);
+        }
 
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          const options = [...event.currentTarget.querySelectorAll('[role="option"]')];
+          if (!options.length) return;
+          event.preventDefault();
+          const current = options.indexOf(document.activeElement);
+          const next = event.key === "ArrowDown" ? current + 1 : current - 1;
+          options[(next + options.length) % options.length]?.focus();
+        }
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        go();
+      }}
+    >
+      <Search size={19} aria-hidden="true" />
       <input
-        className={`flex-1 outline-none bg-transparent text-sm text-white placeholder:text-ink-300 px-2 min-w-0 ${
-          compact ? "h-10" : "h-10 lg:h-11"
-        }`}
+        type="search"
         value={q}
         role="combobox"
         aria-label={t("header.searchPlaceholder")}
-        aria-expanded={showSuggestions}
+        aria-expanded={showSuggestions && q.trim().length >= 2}
         aria-controls={`header-search-suggestions-${compact ? "mobile" : "desktop"}`}
         aria-autocomplete="list"
         onFocus={() => setShowSuggestions(true)}
-        onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-        onChange={(e) => {
-          setQ(e.target.value);
+        onChange={(event) => {
+          setQ(event.target.value);
           setShowSuggestions(true);
         }}
-        onKeyDown={(e) => e.key === "Enter" && go()}
         placeholder={listingsCountLabel}
       />
-
-      <button
-        type="button"
-        onClick={go}
-        className={`bg-sun hover:bg-sun-600 text-white text-sm font-semibold transition shrink-0 ${
-          compact ? "h-10 w-10 xs:w-auto xs:px-3.5" : "h-10 lg:h-11 px-3 sm:px-4 lg:px-5"
-        }`}
-        aria-label={t("common.find")}
-      >
-        <Search size={18} className={compact ? "xs:hidden" : "lg:hidden"} />
-        <span className={compact ? "hidden xs:inline" : "hidden lg:inline"}>
-          {t("common.find")}
-        </span>
+      <button type="submit" className="btn btn-primary">
+        {t("common.find")}
       </button>
-      </div>
-
       {renderSuggestions(compact ? "mobile" : "desktop")}
-    </div>
+    </form>
   );
 
   return (
     <>
-      <header className="sticky top-0 z-50 bg-ink-700 text-white border-b border-white/5 shadow-soft">
+      <header className="market-header sticky top-0 z-50">
         <div className="container-x">
-        <div
-          className={`hidden lg:flex items-center gap-2 sm:gap-3 transition-all duration-300 ${
-            scrolled ? "h-14" : "h-16 lg:h-[72px]"
-          }`}
-        >
-          <Link to="/" className="flex items-center gap-2 group shrink-0 min-w-0">
-            <img
-              src="/diyor.tj.png"
-              alt="Diyor.tj"
-              className={`object-contain transition-all duration-300 group-hover:scale-105 ${
-                scrolled ? "w-10 h-10" : "w-12 h-12 lg:w-14 lg:h-14"
-              }`}
-            />
-
-            <span
-              className={`brand-wordmark transition-all duration-300 truncate ${
-                scrolled ? "text-base" : "text-lg"
-              }`}
-            >
-              Diyor
-              <span className="text-sun">.</span>
-              <span className="text-white/70 font-semibold text-[0.85em]">tj</span>
-            </span>
+        <div className="hidden min-h-[4.5rem] items-center gap-4 lg:flex">
+          <Link to="/" className="market-wordmark" aria-label="Diyor.tj">
+            Diyor<span>.tj</span>
           </Link>
 
-          <Link
-            to="/add"
-            className="inline-flex items-center gap-1.5 shrink-0 px-3 py-2 rounded-xl border border-sun/50 text-sun text-sm font-semibold hover:bg-sun/10 transition"
-          >
-            <PlusCircle size={17} />
-            {t("header.addListing")}
-          </Link>
-
-          {!isMinimal && (
-            <div className="flex-1 min-w-0 relative">{searchField(false)}</div>
-          )}
-
-          {isMinimal && (
+          {onHome && <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>}
+          {!isMinimal && !onHome ? (
+            <div className="min-w-0 flex-1">{searchField(false)}</div>
+          ) : (
             <div className="flex-1" aria-hidden="true" />
           )}
 
-          <nav className="flex items-center gap-0.5 shrink-0">
+          <nav className="flex shrink-0 items-center gap-0.5">
             {isMinimal ? (
               <>
                 <Link
                   to="/listing"
-                  className="hidden sm:inline px-3 py-2 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+                  className="hidden sm:inline px-3 py-2 rounded-lg text-sm font-medium text-ink-600 hover:bg-mist hover:text-ink transition"
                 >
                   {t("nav.catalog")}
                 </Link>
                 <Link
                   to="/"
-                  className="px-3 py-2 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-ink-600 hover:bg-mist hover:text-ink transition"
                 >
                   {t("nav.backHome")}
                 </Link>
@@ -358,7 +330,7 @@ export default function Header({ variant = "full" }) {
             ) : (
               <Link
                 to="/auth"
-                className="inline-flex items-center gap-1.5 min-h-[var(--touch)] px-3 rounded-xl border border-white/20 text-sm font-semibold text-white hover:bg-white/10 transition"
+                className="inline-flex items-center gap-1.5 min-h-[var(--touch)] px-3 rounded-xl border border-ink/15 text-sm font-semibold text-ink hover:bg-mist transition"
                 title={t("nav.login")}
                 aria-label={t("nav.login")}
               >
@@ -369,66 +341,45 @@ export default function Header({ variant = "full" }) {
               </>
             )}
           </nav>
+
+          <Link to="/add" className="btn btn-primary shrink-0">
+            <PlusCircle size={17} />
+            {t("header.addListing")}
+          </Link>
         </div>
 
-        {!isMinimal ? (
-        <div className="lg:hidden pt-1.5 pb-2 xs:pt-2 xs:pb-2.5 relative">
-          <div className="flex items-center gap-1.5 xs:gap-2">
-            <Link to="/" className="shrink-0" aria-label={t("nav.backHome")}>
-              <img
-                src="/diyor.tj.png"
-                alt="Diyor.tj"
-                className="w-9 h-9 object-contain"
-              />
+        <div className="space-y-2 py-2 lg:hidden">
+          <div className="flex min-h-10 items-center gap-2">
+            <Link to="/" className="market-wordmark" aria-label="Diyor.tj">
+              Diyor<span>.tj</span>
             </Link>
-
+            <div className="flex-1" />
+            {isMinimal ? (
+              <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>
+            ) : (
+              <Link
+                to={COMPARE_HUB_PATH}
+                className="icon-btn relative"
+                aria-label={t("nav.compare")}
+              >
+                <Scale size={20} />
+                <UnreadBadge count={compareCount} color="bg-sun" />
+              </Link>
+            )}
             <LanguageSwitcher />
-
-            <Link
-              to={COMPARE_HUB_PATH}
-              className="relative hidden xs:inline-flex shrink-0 p-2 rounded-lg hover:bg-white/10 transition"
-              title={t("nav.compare")}
-              aria-label={t("nav.compare")}
-            >
-              <Scale size={20} />
-              <UnreadBadge count={compareCount} color="bg-sun" />
-            </Link>
-
-            <div className="flex-1 min-w-0 relative">
-              {searchField(true)}
-            </div>
+            {onHome && (
+              <Link to="/add" className="btn btn-primary">
+                <PlusCircle size={17} />
+                {t("nav.add")}
+              </Link>
+            )}
           </div>
+          {showMobileSearch && searchField(true)}
         </div>
-        ) : (
-          <div className="lg:hidden py-2.5 flex items-center justify-between gap-3">
-            <Link to="/" className="shrink-0" aria-label={t("nav.backHome")}>
-              <img
-                src="/diyor.tj.png"
-                alt="Diyor.tj"
-                className="w-9 h-9 object-contain"
-              />
-            </Link>
-            <div className="flex items-center gap-2">
-              <Link
-                to="/listing"
-                className="text-sm font-medium text-white/80 hover:text-white transition"
-              >
-                {t("nav.catalog")}
-              </Link>
-              <Link
-                to="/"
-                className="text-sm font-medium text-white/80 hover:text-white transition"
-              >
-                {t("nav.backHome")}
-              </Link>
-              <LanguageSwitcher />
-            </div>
-          </div>
-        )}
       </div>
       </header>
 
-      {isBrowsePage && <CategoryStrip compact={compactCategories} />}
+      {isBrowsePage && <CategoryStrip compact />}
     </>
   );
 }

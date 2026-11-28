@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "../i18n";
 
-export default function Breadcrumbs({ items = [] }) {
+export default function Breadcrumbs({ items = [], linkLast = false }) {
   const { t } = useI18n();
 
   if (!items.length) return null;
@@ -22,7 +22,7 @@ export default function Breadcrumbs({ items = [] }) {
               <ChevronRight size={14} className="shrink-0 text-ink-400" />
             )}
 
-            {item.to && !isLast ? (
+            {item.to && (!isLast || linkLast) ? (
               <Link to={item.to} className="hover:text-sun transition">
                 {item.label}
               </Link>

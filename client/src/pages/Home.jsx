@@ -1,9 +1,11 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import ListingCard from "../components/ListingCard";
 import RealEstateListingCard from "../components/RealEstateListingCard";
 import ListingGridSkeleton from "../components/ListingGridSkeleton";
 import AdSlot, { AdFeedCard, useAdCreatives } from "../components/AdSlot";
+import CategoryStrip from "../components/CategoryStrip";
+import { trackSearch } from "../lib/track";
 import BusinessPromoBanner from "../components/BusinessPromoBanner";
 import { api } from "../lib/api";
 import { getUserFacingErrorMessage } from "../lib/apiError";
@@ -16,6 +18,7 @@ import { usePageMeta } from "../lib/usePageMeta";
 import { REAL_ESTATE_CAT, DEFAULT_REAL_ESTATE_BROWSE_PATH } from "../data/realEstate";
 import {
   PlusCircle,
+  Search,
   ShieldCheck,
   Tag,
   ArrowRight,
@@ -29,18 +32,56 @@ import {
   Eye,
 } from "lucide-react";
 
+function MarketplaceIntro() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+
+  const search = (event) => {
+    event.preventDefault();
+    const query = String(new FormData(event.currentTarget).get("search") || "").trim();
+    if (query) trackSearch(query);
+    navigate(query ? `/listing?search=${encodeURIComponent(query)}` : "/listing");
+  };
+
+  return (
+    <>
+      <section className="market-hero">
+        <img className="market-hero__image" src="/img/realestate.png" alt="" fetchPriority="high" />
+        <div className="market-hero__content">
+          <h1>{t("marketplace.homeTitle")}</h1>
+          <form className="market-search" role="search" onSubmit={search}>
+            <Search size={21} aria-hidden="true" />
+            <input
+              name="search"
+              type="search"
+              aria-label={t("header.searchPlaceholder")}
+              placeholder={t("marketplace.searchExample")}
+            />
+            <button type="submit" className="btn btn-primary">{t("common.find")}</button>
+          </form>
+          <Link to="/listing" className="market-hero__catalog">
+            {t("footer.allListings")} <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      <section className="market-categories" aria-labelledby="market-categories-title">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 className="section-title" id="market-categories-title">{t("a11y.categories")}</h2>
+          <Link to="/sections" className="market-link">
+            {t("marketplace.allCategories")} <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+        <CategoryStrip />
+      </section>
+    </>
+  );
+}
+
 function RealEstateSection({ items }) {
   const { t } = useI18n();
 
-  if (!items?.length) {
-    return (
-      <section className="space-y-4 animate-fade-in-up">
-        <div className="rounded-3xl border border-dashed border-ink/10 p-6 text-sm text-ink-400">
-          {t("home.noPublished")}
-        </div>
-      </section>
-    );
-  }
+  if (!items?.length) return null;
 
   return (
     <section className="space-y-4 animate-fade-in-up">
@@ -59,7 +100,7 @@ function RealEstateSection({ items }) {
 
         <Link
           to={DEFAULT_REAL_ESTATE_BROWSE_PATH}
-          className="hidden sm:inline-flex items-center gap-1 text-sm font-semibold text-sun-700 hover:text-sun transition"
+          className="market-link"
         >
           {t("footer.allListings")}
           <ArrowRight size={16} />
@@ -99,7 +140,7 @@ function HorizontalSection({ title, icon: Icon, items, linkTo = "/listing", feed
 
         <Link
           to={linkTo}
-          className="hidden sm:inline-flex items-center gap-1 text-sm font-semibold text-sun-700 hover:text-sun transition"
+          className="market-link"
         >
           {t("home.viewAll")}
           <ArrowRight size={16} />
@@ -231,24 +272,24 @@ export default function Home() {
 
   return (
     <div className="page-shell">
-      <div className="container-x py-6 space-y-10">
+      <div className="container-x market-home">
+        <MarketplaceIntro />
         <AdSlot placement="home_top" eager className="overflow-hidden rounded-3xl" />
         {loading && (
           <ListingGridSkeleton count={12} />
         )}
 
         {!loading && error && (
-          <div className="surface-panel p-6 text-center text-red-700 bg-red-50/80">
-            {error}
+          <div className="surface-panel space-y-3 p-6 text-center" role="alert">
+            <p>{error}</p>
+            <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((key) => key + 1)}>
+              {t("empty.tryAgain")}
+            </button>
           </div>
         )}
 
         {!loading && !error && (
           <>
-            <RealEstateSection items={realEstateListings} />
-
-            <BusinessPromoBanner />
-
             {listings.length === 0 ? (
               <div className="surface-panel p-8 text-center">
                 <div className="mx-auto w-14 h-14 rounded-2xl bg-sun-50 grid place-items-center mb-3 ring-1 ring-sun/15">
@@ -289,6 +330,8 @@ export default function Home() {
               linkTo="/listing"
             />
 
+            <RealEstateSection items={realEstateListings} />
+
             <AdSlot placement="home_mid" className="overflow-hidden rounded-3xl" />
 
             <HorizontalSection
@@ -322,6 +365,7 @@ export default function Home() {
             />
           </div>
             )}
+            <BusinessPromoBanner />
           </>
         )}
 

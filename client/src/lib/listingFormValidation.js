@@ -11,13 +11,16 @@ import {
 } from "./listingPhotoLimits";
 import { areListingSpecsComplete } from "../components/listing/ListingFormSpecFields";
 
+const RE_AREA_FIELD_NAMES = ["Площадь общая", "Площадь дома", "Площадь", "Площадь участка"];
+
+export function isRealEstateCoreDetailField({ name }) {
+  return name === "Комнат" || name === "Гостей" || RE_AREA_FIELD_NAMES.includes(name);
+}
+
 const RE_DETAIL_FIELD_NAMES = [
   "Гостей",
   "Комнат",
-  "Площадь общая",
-  "Площадь дома",
-  "Площадь",
-  "Площадь участка",
+  ...RE_AREA_FIELD_NAMES,
   "Этаж",
   "Этажей в доме",
   "Тип дома",
@@ -51,12 +54,7 @@ export function getRealEstateDetailFields(specs, { isDaily, isRent }) {
 }
 
 export function getRealEstateAreaValue(specs) {
-  return (
-    getSpecValue(specs, "Площадь общая") ||
-    getSpecValue(specs, "Площадь дома") ||
-    getSpecValue(specs, "Площадь") ||
-    getSpecValue(specs, "Площадь участка")
-  );
+  return RE_AREA_FIELD_NAMES.map((field) => getSpecValue(specs, field)).find(Boolean) || "";
 }
 
 export function areRealEstateCoreSpecsComplete(form, specs) {
@@ -88,32 +86,37 @@ export function validateListingForm({
   files = [],
   isRealEstate = false,
   t,
+  fields,
 }) {
   const tr = (key, vars) => (t ? t(key, vars) : key);
 
+  const checks = (field) => !fields || fields.includes(field);
   const fail = (message, field) => ({ message, field });
 
-  if (!form.title?.trim() || !form.cat?.trim() || !form.subcategory?.trim()) {
-    return fail(tr("form.validationTitle"), form.title?.trim() ? "category" : "title");
+  if (checks("title") && !form.title?.trim()) {
+    return fail(tr("form.validationTitle"), "title");
+  }
+  if (checks("category") && (!form.cat?.trim() || !form.subcategory?.trim())) {
+    return fail(tr("form.validationTitle"), "category");
   }
 
-  if (form.title.trim().length > TITLE_MAX) {
+  if (checks("title") && form.title.trim().length > TITLE_MAX) {
     return fail(tr("form.validationTitleMax", { max: TITLE_MAX }), "title");
   }
 
-  if (getPriceDigits(form.price).length > PRICE_MAX_DIGITS) {
+  if (checks("price") && getPriceDigits(form.price).length > PRICE_MAX_DIGITS) {
     return fail(tr("form.validationPriceMax", { max: PRICE_MAX_DIGITS }), "price");
   }
 
-  if ((form.description || "").length > DESC_MAX) {
+  if (checks("description") && (form.description || "").length > DESC_MAX) {
     return fail(tr("form.validationDescMax", { max: DESC_MAX }), "description");
   }
 
-  if (!form.location?.trim()) {
+  if (checks("location") && !form.location?.trim()) {
     return fail(tr("form.validationLocation"), "location");
   }
 
-  if (!getPriceDigits(form.price)) {
+  if (checks("price") && !getPriceDigits(form.price)) {
     return fail(tr("form.validationPrice"), "price");
   }
 
@@ -121,11 +124,11 @@ export function validateListingForm({
   const minPhotos = getListingMinPhotos(form.cat);
   const totalPhotos = existingImages.length + files.length;
 
-  if (totalPhotos > photoLimit) {
+  if (checks("photos") && totalPhotos > photoLimit) {
     return fail(tr("form.validationPhotoMax", { max: photoLimit }), "photos");
   }
 
-  if (totalPhotos < minPhotos) {
+  if (checks("photos") && totalPhotos < minPhotos) {
     return fail(
       minPhotos === 1
         ? tr("form.validationPhotoMin1")
@@ -133,6 +136,8 @@ export function validateListingForm({
       "photos"
     );
   }
+
+  if (!checks("specs")) return { message: "", field: "" };
 
   if (isRealEstate || form.cat === REAL_ESTATE_CAT) {
     if (!areRealEstateCoreSpecsComplete(form, specs)) {

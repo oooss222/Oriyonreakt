@@ -18,6 +18,7 @@ function RealEstateListingCard({
   variant = "grid",
   nights = 0,
   onFav,
+  fromResults = false,
 }) {
   const { t, lang } = useI18n();
   const numberLocale =
@@ -58,6 +59,7 @@ function RealEstateListingCard({
     return (
       <Link
         {...linkProps}
+        state={fromResults ? { fromResults } : undefined}
         className={`listing-card listing-card--horizontal group focus:outline-none focus:ring-2 focus:ring-sun/40 ${viewed ? "listing-card--viewed" : ""} ${getPromotionCardClass({ vip: listing.vip, top: listing.top, highlight: listing.highlight })}`}
       >
         <ListingCardMedia
@@ -130,6 +132,7 @@ function RealEstateListingCard({
   return (
     <Link
       {...linkProps}
+      state={fromResults ? { fromResults } : undefined}
       className={`re-listing-card group focus:outline-none focus:ring-2 focus:ring-sun/40 ${viewed ? "listing-card--viewed" : ""} ${getPromotionCardClass(
         { vip: listing.vip, top: listing.top, highlight: listing.highlight }
       )}`}

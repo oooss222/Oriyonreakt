@@ -10,9 +10,9 @@
     --radius-sm: 0.75rem;
     --radius-lg: 1.25rem;
     --ink: #1c1b1a;
-    --sun: #ff6a00;
+    --sun: #ba4400;
     --lagoon: #0e7c7b;
-    --mist: #f3f5f7;
+    --mist: #f7f6f3;
     --paper: #ffffff;
     --line: rgb(28 27 26 / 0.1);
     --space-1: 0.25rem;
@@ -52,11 +52,6 @@
   body {
     @apply font-sans text-ink antialiased;
     background-color: var(--mist);
-    background-image:
-      radial-gradient(ellipse 90% 50% at 50% -12%, rgb(255 106 0 / 0.1), transparent 55%),
-      radial-gradient(ellipse 50% 35% at 100% 0%, rgb(14 124 123 / 0.07), transparent 50%),
-      linear-gradient(180deg, #f8f9fb 0%, #f3f5f7 50%, #eef1f4 100%);
-    background-attachment: fixed;
     min-height: 100vh;
   }
 
@@ -66,7 +61,8 @@
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-sun/50 ring-offset-2 ring-offset-white rounded-lg;
+    outline: 2px solid var(--sun);
+    outline-offset: 2px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1806,7 +1802,7 @@
   }
 
   .listing-card__location {
-    @apply max-w-full truncate text-xs font-semibold text-sun-600;
+    @apply flex min-w-0 items-center gap-1 text-xs font-medium text-ink-500;
   }
 
   .listing-card__tag {
@@ -2164,14 +2160,6 @@
 
   .listing-form-stepper__list {
     @apply hidden sm:flex items-center w-full;
-  }
-
-  .listing-form-stepper__line {
-    @apply mx-1 h-px min-w-3 flex-1 bg-ink/10;
-  }
-
-  .listing-form-stepper__line--on {
-    @apply bg-sun;
   }
 
   .listing-form-step {
@@ -3410,7 +3398,6 @@
 
 .listing-card__media img,
 .re-listing-card img,
-.ad-gallery img,
 .category-strip__img,
 .home-hero__media img {
   max-width: 100%;

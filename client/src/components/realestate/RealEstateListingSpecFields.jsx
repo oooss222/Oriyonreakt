@@ -13,6 +13,7 @@ function ChipGroup({ value, options, onChange }) {
             key={option}
             type="button"
             onClick={() => onChange(active ? "" : option)}
+            aria-pressed={active}
             className={`listing-form-chip ${active ? "listing-form-chip--active" : ""}`}
           >
             {option}
@@ -64,6 +65,7 @@ export default function RealEstateListingSpecFields({
                 />
               ) : row.type === "select" ? (
                 <select
+                  aria-label={row.name}
                   value={row.value || ""}
                   onChange={(e) => onUpdateByName(row.name, e.target.value)}
                   className="listing-form-select"
@@ -77,6 +79,7 @@ export default function RealEstateListingSpecFields({
                 </select>
               ) : (
                 <input
+                  aria-label={row.name}
                   value={row.value || ""}
                   onChange={(e) => onUpdateByName(row.name, e.target.value)}
                   placeholder={row.placeholder || ""}
