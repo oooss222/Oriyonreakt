@@ -1,11 +1,10 @@
 import React from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import ListingCard from "../components/ListingCard";
 import RealEstateListingCard from "../components/RealEstateListingCard";
 import ListingGridSkeleton from "../components/ListingGridSkeleton";
 import AdSlot, { AdFeedCard, useAdCreatives } from "../components/AdSlot";
-import CategoryStrip from "../components/CategoryStrip";
-import { trackSearch } from "../lib/track";
+import HomeBrowse from "../components/HomeBrowse";
 import BusinessPromoBanner from "../components/BusinessPromoBanner";
 import { api } from "../lib/api";
 import { getUserFacingErrorMessage } from "../lib/apiError";
@@ -16,65 +15,16 @@ import { arrangePromotionFeed } from "../lib/listingSort";
 import { buildFeedWithAds } from "../lib/adFeed";
 import { usePageMeta } from "../lib/usePageMeta";
 import { REAL_ESTATE_CAT, DEFAULT_REAL_ESTATE_BROWSE_PATH } from "../data/realEstate";
-import {
-  PlusCircle,
-  Search,
-  ShieldCheck,
-  Tag,
-  ArrowRight,
-  TrendingUp,
-  BadgeCheck,
-  Flame,
-  Home as HomeIcon,
-  Smartphone,
-  Monitor,
-  Building2,
-  Eye,
-} from "lucide-react";
+import { ArrowRight, PlusCircle, Tag } from "lucide-react";
 
-function MarketplaceIntro() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-
-  const search = (event) => {
-    event.preventDefault();
-    const query = String(new FormData(event.currentTarget).get("search") || "").trim();
-    if (query) trackSearch(query);
-    navigate(query ? `/listing?search=${encodeURIComponent(query)}` : "/listing");
-  };
-
+function SectionHeading({ title, to, action }) {
   return (
-    <>
-      <section className="market-hero">
-        <img className="market-hero__image" src="/img/realestate.png" alt="" fetchPriority="high" />
-        <div className="market-hero__content">
-          <h1>{t("marketplace.homeTitle")}</h1>
-          <form className="market-search" role="search" onSubmit={search}>
-            <Search size={21} aria-hidden="true" />
-            <input
-              name="search"
-              type="search"
-              aria-label={t("header.searchPlaceholder")}
-              placeholder={t("marketplace.searchExample")}
-            />
-            <button type="submit" className="btn btn-primary">{t("common.find")}</button>
-          </form>
-          <Link to="/listing" className="market-hero__catalog">
-            {t("footer.allListings")} <ArrowRight size={17} aria-hidden="true" />
-          </Link>
-        </div>
-      </section>
-
-      <section className="market-categories" aria-labelledby="market-categories-title">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h2 className="section-title" id="market-categories-title">{t("a11y.categories")}</h2>
-          <Link to="/sections" className="market-link">
-            {t("marketplace.allCategories")} <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </div>
-        <CategoryStrip />
-      </section>
-    </>
+    <div className="market-section-heading">
+      <h2>{title}</h2>
+      <Link to={to} className="market-link">
+        {action} <ArrowRight size={17} aria-hidden="true" />
+      </Link>
+    </div>
   );
 }
 
@@ -85,27 +35,11 @@ function RealEstateSection({ items }) {
 
   return (
     <section className="space-y-4 animate-fade-in-up">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 icon-box-sun shrink-0">
-            <Building2 size={20} />
-          </div>
-          <div>
-            <h2 className="section-title">{t("categories.realestate")}</h2>
-            <div className="text-sm text-ink-400">
-              {t("listing.count", { count: items.length })}
-            </div>
-          </div>
-        </div>
-
-        <Link
-          to={DEFAULT_REAL_ESTATE_BROWSE_PATH}
-          className="market-link"
-        >
-          {t("footer.allListings")}
-          <ArrowRight size={16} />
-        </Link>
-      </div>
+      <SectionHeading
+        title={t("categories.realestate")}
+        to={DEFAULT_REAL_ESTATE_BROWSE_PATH}
+        action={t("home.viewAll")}
+      />
 
       <div className="listing-grid listing-grid--wide">
         {items.map((ad) => (
@@ -116,7 +50,7 @@ function RealEstateSection({ items }) {
   );
 }
 
-function HorizontalSection({ title, icon: Icon, items, linkTo = "/listing", feedAd = null, interval = 8 }) {
+function ListingsSection({ title, items, linkTo = "/listing", feedAd = null, interval = 8 }) {
   const { t } = useI18n();
   const rows = buildFeedWithAds(items, feedAd, interval);
 
@@ -124,28 +58,7 @@ function HorizontalSection({ title, icon: Icon, items, linkTo = "/listing", feed
 
   return (
     <section className="space-y-4 animate-fade-in-up">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-2xl bg-sun-50 grid place-items-center ring-1 ring-sun/15">
-            <Icon className="text-sun" size={20} />
-          </div>
-
-          <div>
-            <h2 className="section-title">{title}</h2>
-            <div className="text-sm text-ink-400">
-              {t("listing.count", { count: items.length })}
-            </div>
-          </div>
-        </div>
-
-        <Link
-          to={linkTo}
-          className="market-link"
-        >
-          {t("home.viewAll")}
-          <ArrowRight size={16} />
-        </Link>
-      </div>
+      <SectionHeading title={title} to={linkTo} action={t("home.viewAll")} />
 
       <div className="listing-grid">
         {rows.map((row, index) =>
@@ -273,139 +186,82 @@ export default function Home() {
   return (
     <div className="page-shell">
       <div className="container-x market-home">
-        <MarketplaceIntro />
-        <AdSlot placement="home_top" eager className="overflow-hidden rounded-3xl" />
-        {loading && (
-          <ListingGridSkeleton count={12} />
-        )}
+        <HomeBrowse />
+        <div>
+          <AdSlot placement="home_top" eager className="mb-6 overflow-hidden rounded-3xl" />
+          {loading && (
+            <ListingGridSkeleton count={12} />
+          )}
 
-        {!loading && error && (
-          <div className="surface-panel space-y-3 p-6 text-center" role="alert">
-            <p>{error}</p>
-            <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((key) => key + 1)}>
-              {t("empty.tryAgain")}
-            </button>
-          </div>
-        )}
+          {!loading && error && (
+            <div className="surface-panel space-y-3 p-6 text-center" role="alert">
+              <p>{error}</p>
+              <button type="button" className="btn btn-secondary" onClick={() => setReloadKey((key) => key + 1)}>
+                {t("empty.tryAgain")}
+              </button>
+            </div>
+          )}
 
-        {!loading && !error && (
-          <>
-            {listings.length === 0 ? (
-              <div className="surface-panel p-8 text-center">
-                <div className="mx-auto w-14 h-14 rounded-2xl bg-sun-50 grid place-items-center mb-3 ring-1 ring-sun/15">
-                  <Tag className="text-sun" />
+          {!loading && !error && (
+            <>
+              {listings.length === 0 ? (
+                <div className="surface-panel p-8 text-center">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-sun-50 grid place-items-center mb-3 ring-1 ring-sun/15">
+                    <Tag className="text-sun" />
+                  </div>
+
+                  <div className="font-display font-semibold text-ink">
+                    {t("home.noPublished")}
+                  </div>
+
+                  <p className="text-sm text-ink-400 mt-1">
+                    {t("home.noPublishedHint")}
+                  </p>
+
+                  <Link
+                    to="/add"
+                    className="btn btn-primary mt-4"
+                  >
+                    <PlusCircle size={18} />
+                    {t("footer.postListing")}
+                  </Link>
                 </div>
-
-                <div className="font-display font-semibold text-ink">
-                  {t("home.noPublished")}
+              ) : (
+                <div className="market-home-feed">
+                  <ListingsSection
+                    title={t("home.newListings")}
+                    items={newestListings}
+                    feedAd={homeFeed.items[0] || null}
+                    interval={homeFeed.interval || 8}
+                  />
+                  <ListingsSection title={t("home.viewed")} items={recentlyViewed} />
+                  <ListingsSection
+                    title={t(personalized ? "home.pickedForYou" : "home.hotDeals")}
+                    items={hotListings}
+                  />
+                  <RealEstateSection items={realEstateListings} />
+                  <AdSlot placement="home_mid" className="overflow-hidden rounded-3xl" />
+                  <ListingsSection
+                    title={t("categories.electronics")}
+                    items={electronicsListings}
+                    linkTo="/c/electronics"
+                  />
+                  <ListingsSection
+                    title={t("categories.phones")}
+                    items={phonesListings}
+                    linkTo="/c/phones"
+                  />
+                  <ListingsSection
+                    title={t("categories.computers")}
+                    items={computersListings}
+                    linkTo="/c/computers"
+                  />
                 </div>
-
-                <p className="text-sm text-ink-400 mt-1">
-                  {t("home.noPublishedHint")}
-                </p>
-
-                <Link
-                  to="/add"
-                  className="btn btn-primary mt-4"
-                >
-                  <PlusCircle size={18} />
-                  {t("footer.postListing")}
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-10">
-            {recentlyViewed.length > 0 && (
-              <HorizontalSection
-                title={t("home.viewed")}
-                icon={Eye}
-                items={recentlyViewed}
-                linkTo="/listing"
-              />
-            )}
-
-            <HorizontalSection
-              title={personalized ? t("home.pickedForYou") : t("home.hotDeals")}
-              icon={personalized ? Tag : Flame}
-              items={hotListings}
-              linkTo="/listing"
-            />
-
-            <RealEstateSection items={realEstateListings} />
-
-            <AdSlot placement="home_mid" className="overflow-hidden rounded-3xl" />
-
-            <HorizontalSection
-              title={t("categories.electronics")}
-              icon={HomeIcon}
-              items={electronicsListings}
-              linkTo="/c/electronics"
-            />
-
-            <HorizontalSection
-              title={t("categories.phones")}
-              icon={Smartphone}
-              items={phonesListings}
-              linkTo="/c/phones"
-            />
-
-            <HorizontalSection
-              title={t("categories.computers")}
-              icon={Monitor}
-              items={computersListings}
-              linkTo="/c/computers"
-            />
-
-            <HorizontalSection
-              title={t("home.newListings")}
-              icon={TrendingUp}
-              items={newestListings}
-              linkTo="/listing"
-              feedAd={homeFeed.items[0] || null}
-              interval={homeFeed.interval || 8}
-            />
-          </div>
-            )}
-            <BusinessPromoBanner />
-          </>
-        )}
-
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-fade-in-up">
-          <div className="surface-panel p-5">
-            <div className="w-11 h-11 icon-box-sun mb-3">
-              <ShieldCheck />
-            </div>
-
-            <h3 className="font-display font-bold text-lg text-ink">
-              {t("home.moderationTitle")}
-            </h3>
-
-            <p className="text-sm text-ink-400 mt-2">{t("home.moderationDesc")}</p>
-          </div>
-
-          <div className="surface-panel p-5">
-            <div className="w-11 h-11 icon-box-sun mb-3">
-              <BadgeCheck />
-            </div>
-
-            <h3 className="font-display font-bold text-lg text-ink">
-              {t("home.accountTitle")}
-            </h3>
-
-            <p className="text-sm text-ink-400 mt-2">{t("home.accountDesc")}</p>
-          </div>
-
-          <div className="surface-panel p-5">
-            <div className="w-11 h-11 icon-box-ink mb-3">
-              <ShieldCheck />
-            </div>
-
-            <h3 className="font-display font-bold text-lg text-ink">
-              {t("home.promotionTitle")}
-            </h3>
-
-            <p className="text-sm text-ink-400 mt-2">{t("home.promotionDesc")}</p>
-          </div>
-        </section>
+              )}
+              <div className="mt-8"><BusinessPromoBanner /></div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

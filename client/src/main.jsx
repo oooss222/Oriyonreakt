@@ -4,7 +4,7 @@ import { createBrowserRouter, RouterProvider, useParams, useSearchParams, Naviga
 
 import App from "./shell/App.jsx";
 import { DEFAULT_REAL_ESTATE_BROWSE_PATH } from "./lib/realestateSeo.js";
-import { useI18n } from "./i18n";
+import NotFound from "./pages/NotFound.jsx";
 
 // Routes are split so a visitor landing on the catalogue does not download the
 // admin panel, chat, compare and listing-form code they may never open.
@@ -55,28 +55,6 @@ function CategoryListingRoute() {
   }
 
   return <Listing />;
-}
-
-function NotFound() {
-  const { t } = useI18n();
-
-  return (
-    <div className="page-container py-10">
-      <div className="surface-panel p-8 space-y-3 text-center">
-        <h1 className="font-display text-2xl font-bold text-ink">
-          {t("notFound.title")}
-        </h1>
-
-        <p className="text-ink-400">
-          {t("notFound.body")}
-        </p>
-
-        <a className="btn btn-primary mt-4" href="/">
-          {t("notFound.home")}
-        </a>
-      </div>
-    </div>
-  );
 }
 
 const router = createBrowserRouter([
@@ -221,6 +199,7 @@ const router = createBrowserRouter([
       {
         path: "*",
         element: <NotFound />,
+        handle: { layout: { headerVariant: "minimal" } },
       },
     ],
   },

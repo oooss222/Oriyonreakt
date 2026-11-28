@@ -1,7 +1,9 @@
 export default {
   marketplace: {
-    homeTitle: "Find it on Diyor",
-    searchExample: "Try laptop or sofa",
+    buyTitle: "Find what you need.",
+    sellTitle: "Sell what you own.",
+    marketLocation: "Classifieds in Tajikistan",
+    footerSell: "Have something to sell?",
     allCategories: "All categories",
     appliedFilters: "Applied filters",
     removeFilter: "Remove filter “{{filter}}”",
