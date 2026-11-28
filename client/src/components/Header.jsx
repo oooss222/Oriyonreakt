@@ -4,6 +4,7 @@ import {
   Search,
   User,
   PlusCircle,
+  LayoutGrid,
   Heart,
   Wallet,
   Scale,
@@ -99,6 +100,7 @@ export default function Header({ variant = "full" }) {
     pathname.startsWith("/realestate/") ||
     pathname.startsWith("/c/"));
 
+  const searchCity = pathname === "/listing" ? sp.get("location") : "";
   const urlQuery = sp.get("search") || sp.get("q") || "";
   React.useEffect(() => {
     setQ(urlQuery);
@@ -147,19 +149,20 @@ export default function Header({ variant = "full" }) {
     const text = q.trim();
     setShowSuggestions(false);
 
+    const params = new URLSearchParams();
     if (text) {
       trackSearch(text);
-      nav(`/listing?search=${encodeURIComponent(text)}`);
-    } else {
-      nav("/listing");
+      params.set("search", text);
     }
-  }, [q, nav]);
+    if (searchCity) params.set("location", searchCity);
+    nav({ pathname: "/listing", search: params.toString() });
+  }, [q, nav, searchCity]);
 
   const renderSuggestions = (idSuffix) => (
     <HeaderSearchSuggestions
       idSuffix={idSuffix}
       query={q}
-      visible={showSuggestions}
+      visible={showSuggestions && !searchCity}
       onSelect={(ad, id) => {
         sessionStorage.setItem("ad_preview", JSON.stringify(ad));
         setShowSuggestions(false);
@@ -205,7 +208,7 @@ export default function Header({ variant = "full" }) {
         value={q}
         role="combobox"
         aria-label={t("header.searchPlaceholder")}
-        aria-expanded={showSuggestions && q.trim().length >= 2}
+        aria-expanded={showSuggestions && !searchCity && q.trim().length >= 2}
         aria-controls={`header-search-suggestions-${compact ? "mobile" : "desktop"}`}
         aria-autocomplete="list"
         onFocus={() => setShowSuggestions(true)}
@@ -231,8 +234,7 @@ export default function Header({ variant = "full" }) {
 
           {onHome && (
             <div className="market-header__browse">
-              <Link to="/listing" className="btn btn-ghost">{t("nav.catalog")}</Link>
-              <Link to="/sections" className="btn btn-ghost">{t("a11y.categories")}</Link>
+              <Link to="/listing" className="btn btn-ghost"><LayoutGrid size={17} aria-hidden="true" />{t("nav.catalog")}</Link>
             </div>
           )}
           {!isMinimal && !onHome ? (
@@ -369,12 +371,6 @@ export default function Header({ variant = "full" }) {
               </Link>
             )}
             <LanguageSwitcher />
-            {onHome && (
-              <Link to="/add" className="btn btn-primary market-post-button">
-                <PlusCircle size={17} />
-                {t("nav.add")}
-              </Link>
-            )}
           </div>
           {showMobileSearch && searchField(true)}
         </div>

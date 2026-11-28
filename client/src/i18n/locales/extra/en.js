@@ -668,6 +668,7 @@ export default {
     specsEmptyState: "No specifications added.",
   },
   location: {
+    khujand: "Khujand",
     dushanbe: "Dushanbe",
   },
   policy: {

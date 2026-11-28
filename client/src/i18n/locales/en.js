@@ -1,7 +1,11 @@
 export default {
   marketplace: {
-    buyTitle: "Find what you need.",
-    sellTitle: "Sell what you own.",
+    noPhoto: "No photo",
+    listings: "Listings",
+    recommended: "Recommended",
+    firstTitle: "Post the first listing",
+    firstHint: "The marketplace is empty for now. Add a photo and a price. Your listing will appear here after review.",
+    wholeCountry: "All Tajikistan",
     marketLocation: "Classifieds in Tajikistan",
     footerSell: "Have something to sell?",
     allCategories: "All categories",

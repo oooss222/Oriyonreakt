@@ -1,4 +1,5 @@
 import React from "react";
+import { getCityLabel } from "../data/locations";
 import { X } from "lucide-react";
 import { getCategoryLabel, useI18n } from "../i18n";
 
@@ -30,7 +31,7 @@ export function getAppliedListingFilters(draft, t, sortLabels, { categoryInPath 
     add(["cat"], t("form.category"), getCategoryLabel(draft.cat, t));
   }
   add(["subcategory"], t("form.subcategory"), draft.subcategory);
-  add(["location", "region"], t("form.location"), draft.location || draft.region);
+  add(["location", "region"], t("form.location"), getCityLabel(draft.location, t) || draft.region);
   range("priceFrom", "priceTo", "form.price");
   range("areaFrom", "areaTo", "realestate.filters.totalAreaLabel");
   range("floorFrom", "floorTo", "realestate.highlights.floorLabel");

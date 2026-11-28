@@ -668,6 +668,7 @@ export default {
     specsEmptyState: "Характеристики не добавлены.",
   },
   location: {
+    khujand: "Худжанд",
     dushanbe: "Душанбе",
   },
   policy: {

@@ -5,6 +5,12 @@
 
 export const LOCATIONS = ["Душанбе", "Худжанд"];
 
+const cityLabels = { Душанбе: "location.dushanbe", Худжанд: "location.khujand" };
+
+export function getCityLabel(city, t) {
+  return Object.hasOwn(cityLabels, city) ? t(cityLabels[city]) : city;
+}
+
 /** Viloyat / capital → cities (must stay in sync with Server REGION_CITIES). */
 export const REGIONS = ["Душанбе", "Согд"];
 

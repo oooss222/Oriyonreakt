@@ -1,7 +1,11 @@
 export default {
   marketplace: {
-    buyTitle: "Покупайте нужное.",
-    sellTitle: "Продавайте своё.",
+    noPhoto: "Без фото",
+    listings: "Объявления",
+    recommended: "Рекомендации",
+    firstTitle: "Разместите первое объявление",
+    firstHint: "Каталог пока пуст. Добавьте фото и цену. После проверки ваше объявление появится здесь.",
+    wholeCountry: "Весь Таджикистан",
     marketLocation: "Объявления в Таджикистане",
     footerSell: "Есть что продать?",
     allCategories: "Все категории",
