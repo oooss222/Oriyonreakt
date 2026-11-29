@@ -80,6 +80,7 @@ export default function AdminDashboard({
   adStats = null,
   loading,
   error,
+  onRetry,
   role = "admin",
   onGoToSection,
 }) {
@@ -106,8 +107,9 @@ export default function AdminDashboard({
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4">
-        {error}
+      <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4" role="alert">
+        <p>{error}</p>
+        <button type="button" className="admin-button mt-3" onClick={onRetry}>{t("admin.shell.retry")}</button>
       </div>
     );
   }

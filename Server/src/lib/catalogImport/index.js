@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
-const { query } = require("../../db");
+const { withTransaction } = require("../../db");
 const { assertPublicUrl, isBlockedHostname } = require("../safePublicUrl");
 const { ALLOWED_CATS } = require("../listingValidation");
 
@@ -376,7 +376,7 @@ function proxyImagePath(imageUrl) {
   return `/api/media/proxy?url=${encodeURIComponent(imageUrl)}`;
 }
 
-async function rememberImageHosts(items) {
+async function rememberImageHosts(query, items) {
   const hosts = new Set();
   for (const item of items) {
     for (const image of item.images || []) {
@@ -397,7 +397,7 @@ async function rememberImageHosts(items) {
   }
 }
 
-async function upsertSeller(seller) {
+async function upsertSeller(query, seller) {
   const platform = String(seller.platform || "site").replace(/[^a-z0-9]/gi, "").slice(0, 24) || "site";
   const key = String(seller.key || "shop").replace(/[^a-z0-9]/gi, "").slice(0, 24) || "shop";
   const email = `import.${platform}.${key}@diyor.local`.toLowerCase();
@@ -442,8 +442,12 @@ async function importCatalog({ url, cat = "phones" }) {
   }
 
   const catalog = await collectCatalog(url);
-  await rememberImageHosts(catalog.items);
-  const seller = await upsertSeller(catalog.seller);
+  return withTransaction((query) => persistCatalog(query, catalog, category));
+}
+
+async function persistCatalog(query, catalog, category) {
+  await rememberImageHosts(query, catalog.items);
+  const seller = await upsertSeller(query, catalog.seller);
   const subcategory = category === "phones" ? "Мобильные телефоны" : "";
   let inserted = 0;
   let updated = 0;

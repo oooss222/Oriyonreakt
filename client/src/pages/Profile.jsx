@@ -562,7 +562,7 @@ export default function Profile() {
       )}
 
       {tab === "moderation" && canOpenModeration && (
-        <ModerationListingsPanel token={token} />
+        <ModerationListingsPanel token={token} role={role} />
       )}
 
       {tab === "wallet" && (

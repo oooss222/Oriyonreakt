@@ -1,10 +1,14 @@
 import React from "react";
-import { ScrollText, ChevronLeft, ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
+import { useAdminListParams } from "../../lib/useAdminListParams";
+import AdminPagination from "./AdminPagination";
 import { getAuditActionLabels } from "../../lib/adminUtils";
 import { useI18n } from "../../i18n";
 
 const PAGE_SIZE = 50;
+const DEFAULT_FILTERS = { action: "" };
 
 function formatDetails(item, t, numberLocale) {
   const details = item.details || {};
@@ -26,48 +30,23 @@ function formatDetails(item, t, numberLocale) {
 export default function AdminAuditSection({ token }) {
   const { t, lang } = useI18n();
   const numberLocale = lang === "en" ? "en-US" : lang === "tg" ? "tg-TJ" : "ru-RU";
-  const [items, setItems] = React.useState([]);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const [actionFilter, setActionFilter] = React.useState("");
-  const [page, setPage] = React.useState(1);
+  const { filters, page, setFilter, setPage } = useAdminListParams(DEFAULT_FILTERS);
+  const { action: actionFilter } = filters;
 
+  const actionLabels = getAuditActionLabels();
   const ACTION_FILTER_OPTIONS = [
     { value: "", label: t("admin.audit.allActions") },
-    ...Object.entries(getAuditActionLabels()).map(([value, label]) => ({
+    ...Object.entries(actionLabels).map(([value, label]) => ({
       value,
       label,
     })),
   ];
 
-  const load = React.useCallback(async () => {
-    try {
-      setRefreshing(true);
-      setError("");
-
-      const data = await api.adminAuditLog(token, {
-        action: actionFilter,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      });
-
-      setItems(Array.isArray(data) ? data : []);
-    } catch (e) {
-      setError(e.message || t("admin.audit.loadError"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, actionFilter, page]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [actionFilter]);
+  const request = React.useCallback((signal) => api.adminAuditLog(token, {
+    action: actionFilter, limit: PAGE_SIZE + 1, offset: (page - 1) * PAGE_SIZE, signal,
+  }), [token, actionFilter, page]);
+  const { data, loading, refreshing, error, refresh: load } = useAdminData(request);
+  const items = data?.slice(0, PAGE_SIZE) || [];
 
   if (loading) {
     return (
@@ -79,10 +58,6 @@ export default function AdminAuditSection({ token }) {
     <div className="admin-panel p-4 md:p-5 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 text-sm text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-full px-3 py-1 mb-2">
-            <ScrollText className="w-4 h-4" />
-            Audit log
-          </div>
           <h2 className="text-xl font-bold">{t("admin.audit.title")}</h2>
           <p className="text-sm text-ink-500 mt-1">
             {t("admin.audit.subtitle")}
@@ -100,15 +75,16 @@ export default function AdminAuditSection({ token }) {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3" role="alert">
+          {error.message || t("admin.audit.loadError")}
         </div>
       )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <select
           value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
+          aria-label={t("admin.audit.allActions")}
+          onChange={(e) => setFilter("action", e.target.value)}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 max-w-md"
         >
           {ACTION_FILTER_OPTIONS.map((option) => (
@@ -118,32 +94,12 @@ export default function AdminAuditSection({ token }) {
           ))}
         </select>
 
-        <div className="flex items-center gap-2 text-sm text-ink-500">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
-          >
-            <ChevronLeft size={16} />
-            {t("admin.pagination.back")}
-          </button>
-          <span>{page}</span>
-          <button
-            type="button"
-            disabled={items.length < PAGE_SIZE}
-            onClick={() => setPage((p) => p + 1)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
-          >
-            {t("admin.pagination.next")}
-            <ChevronRight size={16} />
-          </button>
-        </div>
+        <AdminPagination page={page} setPage={setPage} hasNext={data?.length > PAGE_SIZE} busy={refreshing} />
       </div>
 
-      {items.length === 0 ? (
+      {items.length === 0 ? !error && (
         <div className="rounded-2xl border bg-mist-50 p-8 text-center text-ink-500">
-          {t("admin.audit.empty")}
+          {t(refreshing ? "admin.common.refreshing" : "admin.audit.empty")}
         </div>
       ) : (
         <div className="admin-table-wrap">
@@ -161,7 +117,7 @@ export default function AdminAuditSection({ token }) {
                 <tr key={item.id} className="border-b last:border-b-0">
                   <td className="py-3 px-3 text-ink-500 whitespace-nowrap">
                     {item.createdAt
-                      ? new Date(item.createdAt).toLocaleString("ru-RU")
+                      ? new Date(item.createdAt).toLocaleString(numberLocale)
                       : "—"}
                   </td>
                   <td className="py-3 px-3">
@@ -169,10 +125,22 @@ export default function AdminAuditSection({ token }) {
                     <div className="text-xs text-ink-500">{item.actorEmail}</div>
                   </td>
                   <td className="py-3 px-3">
-                    {getAuditActionLabels()[item.action] || item.action}
+                    {actionLabels[item.action] || item.action}
                   </td>
                   <td className="py-3 px-3 text-ink-600">
                     {formatDetails(item, t, numberLocale)}
+                    {item.targetId && item.targetType === "user" && (
+                      <Link className="mt-1 block text-sun-700 underline"
+                        to={`/admin?section=users&user=${encodeURIComponent(item.targetId)}`}>
+                        {t("admin.sections.users")} · {item.targetId.slice(0, 8)}
+                      </Link>
+                    )}
+                    {item.targetId && item.targetType === "listing" && item.action !== "listing.delete" && (
+                      <Link className="mt-1 block text-sun-700 underline"
+                        to={`/admin?section=listings&q=${encodeURIComponent(item.targetId)}`}>
+                        {t("admin.sections.listings")} · {item.targetId.slice(0, 8)}
+                      </Link>
+                    )}
                   </td>
                 </tr>
               ))}

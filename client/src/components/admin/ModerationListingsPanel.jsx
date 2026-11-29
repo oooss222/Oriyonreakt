@@ -3,205 +3,97 @@ import { Link } from "react-router-dom";
 import { ClipboardCheck, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { useI18n } from "../../i18n";
-import { getId } from "../../lib/adminUtils";
+import { canAccessAdmin, getId } from "../../lib/adminUtils";
 import { getListingThumb } from "../../lib/media";
 import { formatPrice } from "../../lib/format";
+import { useAdminData } from "../../lib/useAdminData";
+import { useAdminListParams } from "../../lib/useAdminListParams";
+import AdminSheetDialog from "./AdminSheetDialog";
+import AdminPagination from "./AdminPagination";
 import ListingGridSkeleton from "../ListingGridSkeleton";
 import ModerationReports from "../ModerationReports";
 import ModerationStatsPanel from "./ModerationStatsPanel";
 import { subscribeModerationQueue } from "../../lib/moderationSocket";
 
-export default function ModerationListingsPanel({ token, embedded = false }) {
+const PAGE_SIZE = 24;
+const DEFAULT_FILTERS = { q: "", status: "pending" };
+const STATUSES = ["pending", "approved", "rejected"];
+
+export default function ModerationListingsPanel({ token, role, embedded = false, onQueueChanged }) {
   const { t } = useI18n();
   const [panelMode, setPanelMode] = React.useState("listings");
-  const [items, setItems] = React.useState([]);
-  const [status, setStatus] = React.useState("pending");
-  const [query, setQuery] = React.useState("");
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState("");
-
+  const { filters, page, setFilter, setPage } = useAdminListParams(DEFAULT_FILTERS);
+  const { q: query, status: requestedStatus } = filters;
+  const status = STATUSES.includes(requestedStatus) ? requestedStatus : "pending";
   const [rejectTarget, setRejectTarget] = React.useState(null);
   const [rejectReason, setRejectReason] = React.useState("");
+  const [rejectError, setRejectError] = React.useState("");
   const [actionLoadingId, setActionLoadingId] = React.useState("");
+  const [actionError, setActionError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
 
-  const load = React.useCallback(async () => {
-    try {
-      setRefreshing(true);
-      setError("");
-
-      const data = await api.moderationListings(token, status);
-
-      setItems(Array.isArray(data) ? data : []);
-    } catch (e) {
-      setError(e.message || t("admin.moderation.loadError"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, status]);
+  const request = React.useCallback((signal) => api.moderationListings(token, status, {
+    q: query.trim(),
+    limit: PAGE_SIZE + 1,
+    offset: (page - 1) * PAGE_SIZE,
+    signal,
+  }), [token, status, query, page]);
+  const enabled = panelMode === "listings";
+  const { data, loading, refreshing, error, refresh } = useAdminData(request, { delay: 250, enabled });
+  const items = data?.slice(0, PAGE_SIZE) || [];
 
   React.useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+    if (enabled) return subscribeModerationQueue(refresh);
+  }, [enabled, refresh]);
 
-  const filteredItems = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-
-    if (!q) return items;
-
-    return items.filter((ad) => {
-      const title = String(ad.title || "").toLowerCase();
-      const description = String(ad.description || "").toLowerCase();
-      const location = String(ad.location || "").toLowerCase();
-      const cat = String(ad.cat || "").toLowerCase();
-      const subcategory = String(ad.subcategory || "").toLowerCase();
-
-      return (
-        title.includes(q) ||
-        description.includes(q) ||
-        location.includes(q) ||
-        cat.includes(q) ||
-        subcategory.includes(q)
-      );
-    });
-  }, [items, query]);
-
-  const stats = React.useMemo(() => {
-    return {
-      loaded: items.length,
-      filtered: filteredItems.length,
-      withImages: items.filter((ad) => ad?.images?.length).length,
-      withoutImages: items.filter((ad) => !ad?.images?.length).length,
-    };
-  }, [items, filteredItems]);
-
-  React.useEffect(() => {
-    return subscribeModerationQueue(() => {
-      load();
-    });
-  }, [load]);
-
-  const approveAppeal = React.useCallback(
-    async (id) => {
-      const ok = confirm(t("admin.moderation.approveAppealConfirm"));
-      if (!ok) return;
-
-      try {
-        setActionLoadingId(id);
-        await api.moderationApproveAppeal(token, id);
-        setItems((arr) =>
-          arr.filter((item) => String(getId(item)) !== String(id))
-        );
-      } catch (e) {
-        alert(e.message || t("admin.moderation.approveAppealError"));
-      } finally {
-        setActionLoadingId("");
-      }
-    },
-    [token, t]
-  );
-
-  const approve = React.useCallback(
-    async (id) => {
-      const ok = confirm(t("admin.moderation.approveConfirm"));
-      if (!ok) return;
-
-      try {
-        setActionLoadingId(id);
-
-        await api.moderationApproveListing(token, id);
-
-        setItems((arr) =>
-          arr.filter((item) => String(getId(item)) !== String(id))
-        );
-      } catch (e) {
-        alert(e.message || t("admin.moderation.approveError"));
-      } finally {
-        setActionLoadingId("");
-      }
-    },
-    [token, t]
-  );
-
-  const removeListing = React.useCallback(
-    async (id) => {
-      const ok = confirm(t("admin.listings.deleteConfirm"));
-
-      if (!ok) return;
-
-      try {
-        setActionLoadingId(id);
-
-        await api.adminDeleteListing(token, id);
-
-        setItems((arr) =>
-          arr.filter((item) => String(getId(item)) !== String(id))
-        );
-      } catch (e) {
-        alert(e.message || t("admin.moderation.deleteError"));
-      } finally {
-        setActionLoadingId("");
-      }
-    },
-    [token, t]
-  );
-
-  const openReject = React.useCallback((ad) => {
-    setRejectTarget({ item: ad, kind: "listing" });
-    setRejectReason("");
-  }, []);
-
-  const openRejectAppeal = React.useCallback((ad) => {
-    setRejectTarget({ item: ad, kind: "appeal" });
-    setRejectReason("");
-  }, []);
-
-  const closeReject = React.useCallback(() => {
+  const closeReject = () => {
+    if (actionLoadingId) return;
     setRejectTarget(null);
     setRejectReason("");
-  }, []);
+    setRejectError("");
+  };
 
-  const submitReject = React.useCallback(async () => {
-    if (!rejectTarget) return;
-
-    const { item, kind } = rejectTarget;
-    const id = getId(item);
+  const changeListing = async (ad, operation) => {
+    if (actionLoadingId || (refreshing && !rejectTarget)) return;
+    const id = getId(ad);
+    const rejecting = operation === "reject" || operation === "rejectAppeal";
     const reason = rejectReason.trim();
-
-    if (reason.length < 5) {
-      alert(t("admin.moderation.reasonTooShort"));
+    if (rejecting && reason.length < 5) {
+      setRejectError(t("admin.moderation.reasonTooShort"));
       return;
     }
+    if (operation === "delete" && !confirm(t("admin.shell.confirmDeleteListing", {
+      title: ad.title || t("admin.listings.untitled"),
+      id,
+    }))) return;
+    if (operation === "approve" && !confirm(t("admin.moderation.approveConfirm"))) return;
+    if (operation === "approveAppeal" && !confirm(t("admin.moderation.approveAppealConfirm"))) return;
 
+    setActionLoadingId(id);
+    setActionError("");
+    setRejectError("");
+    setNotice("");
     try {
-      setActionLoadingId(id);
+      if (operation === "delete") await api.adminDeleteListing(token, id);
+      else if (operation === "approve") await api.moderationApproveListing(token, id);
+      else if (operation === "approveAppeal") await api.moderationApproveAppeal(token, id);
+      else if (operation === "reject") await api.moderationRejectListing(token, id, reason);
+      else await api.moderationRejectAppeal(token, id, reason);
 
-      if (kind === "appeal") {
-        await api.moderationRejectAppeal(token, id, reason);
-      } else {
-        await api.moderationRejectListing(token, id, reason);
-      }
-
-      setItems((arr) =>
-        arr.filter((entry) => String(getId(entry)) !== String(id))
-      );
-
-      closeReject();
+      setRejectTarget(null);
+      setRejectReason("");
+      setNotice(t("admin.shell.saved"));
+      refresh();
+      onQueueChanged?.();
     } catch (e) {
-      alert(
-        e.message ||
-          t(
-            kind === "appeal"
-              ? "admin.moderation.rejectAppealError"
-              : "admin.moderation.rejectError"
-          )
-      );
+      const message = e.status === 409 ? t("admin.shell.conflict") : e.message;
+      const setMessage = rejecting ? setRejectError : setActionError;
+      setMessage(message || t(`admin.moderation.${operation}Error`));
+      if (e.status === 409 || e.status === 404) refresh();
     } finally {
       setActionLoadingId("");
     }
-  }, [token, rejectTarget, rejectReason, closeReject, t]);
+  };
 
   const statusLabel = {
     pending: t("admin.moderation.statusPending"),
@@ -281,7 +173,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
           </div>
 
           <button
-            onClick={load}
+            onClick={refresh}
             disabled={refreshing}
             className="btn btn-secondary disabled:opacity-60"
           >
@@ -289,111 +181,53 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
           </button>
         </div>
 
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-            {error}
+        {(error || actionError) && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+            {actionError || error.message || t("admin.moderation.loadError")}
           </div>
         )}
+        {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <button
-            type="button"
-            onClick={() => setStatus("pending")}
-            className={`text-left rounded-2xl border p-4 transition ${
-              status === "pending"
-                ? "bg-amber-50 border-amber-200"
-                : "bg-mist-50 hover:bg-mist-100"
-            }`}
-          >
-            <div className="text-xs text-ink-500">{t("admin.moderation.currentSection")}</div>
-            <div className="text-lg font-bold">{t("admin.moderation.statusPending")}</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatus("approved")}
-            className={`text-left rounded-2xl border p-4 transition ${
-              status === "approved"
-                ? "bg-emerald-50 border-emerald-200"
-                : "bg-mist-50 hover:bg-mist-100"
-            }`}
-          >
-            <div className="text-xs text-ink-500">{t("admin.moderation.currentSection")}</div>
-            <div className="text-lg font-bold">{t("admin.moderation.statusApproved")}</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatus("rejected")}
-            className={`text-left rounded-2xl border p-4 transition ${
-              status === "rejected"
-                ? "bg-red-50 border-red-200"
-                : "bg-mist-50 hover:bg-mist-100"
-            }`}
-          >
-            <div className="text-xs text-ink-500">{t("admin.moderation.currentSection")}</div>
-            <div className="text-lg font-bold">{t("admin.moderation.statusRejected")}</div>
-          </button>
-
-          <div className="rounded-2xl border bg-sun-50 p-4">
-            <div className="text-xs text-sun-700">{t("admin.moderation.shownLabel")}</div>
-            <div className="text-2xl font-bold text-sun-700">{stats.filtered}</div>
-            <div className="text-xs text-sun-700">{t("admin.moderation.ofTotal", { total: stats.loaded })}</div>
-          </div>
+        <div className="flex flex-wrap gap-2" aria-label={t("admin.moderation.statusLabel")} role="group">
+          {STATUSES.map((value) => (
+            <button key={value} type="button" aria-pressed={status === value}
+              onClick={() => setFilter("status", value)}
+              className={`px-4 py-2 rounded-xl border text-sm font-semibold ${status === value
+                ? "bg-ink-900 text-white border-ink-900"
+                : "bg-white text-ink-700 hover:bg-mist-50"}`}>
+              {statusLabel[value]}
+            </button>
+          ))}
         </div>
 
-        <div className="rounded-2xl border bg-mist-50 p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="flex flex-wrap gap-2">
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(event) => setFilter("q", event.target.value)}
             placeholder={t("admin.moderation.searchPlaceholder")}
-            className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 md:col-span-2"
+            aria-label={t("admin.moderation.searchPlaceholder")}
+            className="h-11 min-w-0 flex-1 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
           />
-
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
-          >
-            <option value="pending">{t("admin.moderation.statusPending")}</option>
-            <option value="approved">{t("admin.moderation.statusApproved")}</option>
-            <option value="rejected">{t("admin.moderation.statusRejected")}</option>
-          </select>
+          {query && <button type="button" className="admin-button" onClick={() => setFilter("q", "")}>{t("admin.shell.resetFilters")}</button>}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-          <div className="rounded-xl border bg-mist-50 p-3">
-            <div className="text-ink-500">{t("admin.moderation.withImages")}</div>
-            <div className="font-bold">{stats.withImages}</div>
-          </div>
-
-          <div className="rounded-xl border bg-mist-50 p-3">
-            <div className="text-ink-500">{t("admin.moderation.withoutImages")}</div>
-            <div className="font-bold">{stats.withoutImages}</div>
-          </div>
-
-          <div className="rounded-xl border bg-mist-50 p-3">
-            <div className="text-ink-500">{t("admin.moderation.statusLabel")}</div>
-            <div
-              className={`inline-flex mt-1 px-2 py-0.5 text-xs rounded-full border ${
-                statusBadgeClass[status]
-              }`}
-            >
-              {statusLabel[status]}
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-sm text-ink-500">
+            {refreshing ? t("admin.users.refreshing") : t("admin.listings.shown", { count: items.length })}
+          </p>
+          <AdminPagination page={page} setPage={setPage} hasNext={data?.length > PAGE_SIZE} busy={refreshing} />
         </div>
 
-        {filteredItems.length === 0 ? (
+        {items.length === 0 ? !error && !refreshing && (
           <div className="rounded-2xl border bg-mist-50 p-8 text-center text-ink-500">
             {t("admin.listings.notFound")}
           </div>
         ) : (
           <div className="grid gap-4">
-            {filteredItems.map((ad) => {
+            {items.map((ad) => {
               const id = getId(ad);
               const img = getListingThumb(ad);
-              const isBusy = actionLoadingId === id;
+              const isBusy = Boolean(actionLoadingId) || refreshing;
 
               return (
                 <article
@@ -516,7 +350,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                     )}
                   </div>
 
-                  <div className="flex md:flex-col gap-2 md:min-w-36">
+                  <div className="flex flex-wrap md:flex-col gap-2 md:min-w-36">
                     <Link
                       to={`/ad/${id}`}
                       onClick={() =>
@@ -532,7 +366,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                         {ad.appealStatus === "pending" ? (
                           <>
                             <button
-                              onClick={() => approveAppeal(id)}
+                              onClick={() => changeListing(ad, "approveAppeal")}
                               disabled={isBusy}
                               className="inline-flex justify-center px-3 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
                             >
@@ -540,7 +374,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                             </button>
 
                             <button
-                              onClick={() => openRejectAppeal(ad)}
+                              onClick={() => setRejectTarget({ item: ad, kind: "appeal" })}
                               disabled={isBusy}
                               className="inline-flex justify-center px-3 py-2 rounded-lg border text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
                             >
@@ -550,7 +384,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                         ) : (
                           <>
                             <button
-                              onClick={() => approve(id)}
+                              onClick={() => changeListing(ad, "approve")}
                               disabled={isBusy}
                               className="inline-flex justify-center px-3 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
                             >
@@ -558,7 +392,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                             </button>
 
                             <button
-                              onClick={() => openReject(ad)}
+                              onClick={() => setRejectTarget({ item: ad, kind: "listing" })}
                               disabled={isBusy}
                               className="inline-flex justify-center px-3 py-2 rounded-lg border text-red-600 hover:bg-red-50 disabled:opacity-60"
                             >
@@ -569,13 +403,13 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                       </>
                     )}
 
-                    <button
-                      onClick={() => removeListing(id)}
+                    {canAccessAdmin(role) && <button
+                      onClick={() => changeListing(ad, "delete")}
                       disabled={isBusy}
                       className="inline-flex justify-center px-3 py-2 rounded-lg border text-red-700 hover:bg-red-50 disabled:opacity-60"
                     >
                       {t("admin.listings.delete")}
-                    </button>
+                    </button>}
                   </div>
                 </article>
               );
@@ -584,20 +418,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
         )}
 
         {rejectTarget && (
-          <>
-            <button
-              type="button"
-              className="sheet-backdrop sheet-backdrop--top"
-              aria-label={t("common.close")}
-              onClick={closeReject}
-            />
-
-            <div
-              className="sheet sheet--top sheet--dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="moderation-reject-modal-title"
-            >
+          <AdminSheetDialog labelId="moderation-reject-modal-title" onClose={closeReject}>
               <div className="sheet__handle sm:hidden" aria-hidden="true" />
 
               <div className="sheet__header">
@@ -636,6 +457,8 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                 <label className="field">
                   <span className="field__label">{t("admin.moderation.rejectReasonLabel")}</span>
                   <textarea
+                    autoFocus
+                    aria-invalid={Boolean(rejectError)}
                     value={rejectReason}
                     onChange={(e) => setRejectReason(e.target.value)}
                     rows={5}
@@ -649,6 +472,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                 </div>
               </div>
 
+              {rejectError && <p role="alert" className="px-4 pb-2 text-sm text-red-700">{rejectError}</p>}
               <div className="sheet__footer sm:justify-end">
                 <button
                   type="button"
@@ -660,7 +484,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
 
                 <button
                   type="button"
-                  onClick={submitReject}
+                  onClick={() => changeListing(rejectTarget.item, rejectTarget.kind === "appeal" ? "rejectAppeal" : "reject")}
                   disabled={
                     rejectReason.trim().length < 5 ||
                     actionLoadingId === getId(rejectTarget.item)
@@ -672,8 +496,7 @@ export default function ModerationListingsPanel({ token, embedded = false }) {
                     : t("admin.moderation.reject")}
                 </button>
               </div>
-            </div>
-          </>
+          </AdminSheetDialog>
         )}
       </div>
     </div>

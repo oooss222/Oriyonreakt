@@ -1,60 +1,86 @@
 import React from "react";
-import { api } from "../../lib/api";
-import { API } from "../../lib/api";
+import { downloadBlob } from "../../lib/download";
+import { api, API } from "../../lib/api";
+import { useI18n } from "../../i18n";
 
 export default function AdminAdPlacements({ token }) {
+  const { t } = useI18n();
+  const [pending, setPending] = React.useState("");
+  const [loading, setLoading] = React.useState(true);
   const [rows, setRows] = React.useState([]);
   const [inquiries, setInquiries] = React.useState([]);
   const [daily, setDaily] = React.useState([]);
   const [error, setError] = React.useState("");
 
   const load = React.useCallback(async () => {
+    setError("");
+    setLoading(true);
     try {
-      const [slots, leads, stats] = await Promise.all([
+      const [slots, leads, stats] = await Promise.allSettled([
         api.adminAdPlacements(token),
         api.adminAdInquiries(token),
         api.adminAdDaily(token),
       ]);
-      setRows(Array.isArray(slots) ? slots : []);
-      setInquiries(Array.isArray(leads) ? leads : []);
-      setDaily(Array.isArray(stats) ? stats : []);
-    } catch (loadError) {
-      setError(loadError.message || "Не удалось загрузить слоты");
+      if (slots.status === "fulfilled") setRows(slots.value || []);
+      if (leads.status === "fulfilled") setInquiries(leads.value || []);
+      if (stats.status === "fulfilled") setDaily(stats.value || []);
+      const failed = [slots, leads, stats].find((result) => result.status === "rejected");
+      if (failed) setError(failed.reason?.message || t("admin.ads.loadError"));
+    } finally {
+      setLoading(false);
     }
-  }, [token]);
+  }, [token, t]);
 
   React.useEffect(() => {
     load();
   }, [load]);
 
   const toggle = async (row) => {
-    await api.adminUpdateAdPlacement(token, row.code, {
-      enabled: !row.enabled,
-      config: row.config || {},
-    });
-    await load();
+    if (pending || loading) return;
+    setPending(row.code);
+    setError("");
+    try {
+      await api.adminUpdateAdPlacement(token, row.code, {
+        enabled: !row.enabled,
+        config: row.config || {},
+      });
+      await load();
+    } catch (e) {
+      setError(e.message || t("admin.ads.saveError"));
+    } finally {
+      setPending("");
+    }
   };
 
   const downloadCsv = async () => {
-    const response = await fetch(`${API}/admin/ads/stats.csv`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "diyor-ads.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+    if (pending) return;
+    setPending("csv");
+    setError("");
+    try {
+      const response = await fetch(`${API}/admin/ads/stats.csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(t("admin.export.downloadError"));
+      downloadBlob(await response.blob(), "diyor-ads.csv");
+    } catch (e) {
+      setError(e.message || t("admin.export.downloadError"));
+    } finally {
+      setPending("");
+    }
   };
 
   return (
     <div className="space-y-4">
-      {error ? <div className="text-sm text-red-600">{error}</div> : null}
+      {loading && <p role="status" className="text-sm text-ink-500">{t("common.loading")}</p>}
+      {error && (
+        <div role="alert" className="text-sm text-red-600">
+          {error} <button type="button" className="admin-button" disabled={loading || Boolean(pending)} onClick={load}>{t("admin.shell.retry")}</button>
+        </div>
+      )}
       <div className="admin-panel p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h3 className="font-bold text-ink">Слоты сайта и приложения</h3>
-          <button type="button" className="btn btn-secondary rounded-xl" onClick={downloadCsv}>
+          <button type="button" className="btn btn-secondary rounded-xl" onClick={downloadCsv} disabled={Boolean(pending)}>
             CSV
           </button>
         </div>
@@ -68,7 +94,7 @@ export default function AdminAdPlacements({ token }) {
                   {row.config?.interval ? ` · каждые ${row.config.interval}` : ""}
                 </span>
               </span>
-              <input type="checkbox" checked={Boolean(row.enabled)} onChange={() => toggle(row)} />
+              <input type="checkbox" checked={Boolean(row.enabled)} disabled={loading || Boolean(pending)} onChange={() => toggle(row)} />
             </label>
           ))}
         </div>

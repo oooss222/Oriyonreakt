@@ -1,7 +1,7 @@
 import React from "react";
 import { Download, FileSpreadsheet, CalendarRange, Mail } from "lucide-react";
 import { api } from "../../lib/api";
-import { getExportTypesForRole } from "../../lib/adminUtils";
+import { canAccessFinance, getExportTypesForRole } from "../../lib/adminUtils";
 import { useI18n } from "../../i18n";
 
 function getExportMeta(t) {
@@ -41,7 +41,10 @@ export default function AdminExportSection({ token, role = "admin" }) {
     ...exportMeta[type],
   }));
 
+  const invalidPeriod = Boolean(from && to && from > to);
+
   const download = async (type) => {
+    if (loadingType || (exportMeta[type].dateFilter && invalidPeriod)) return;
     try {
       setLoadingType(type);
       setError("");
@@ -49,10 +52,11 @@ export default function AdminExportSection({ token, role = "admin" }) {
 
       const params = {};
 
-      if (from) params.from = from;
-      if (to) params.to = to;
+      if (exportMeta[type].dateFilter && from) params.from = from;
+      if (exportMeta[type].dateFilter && to) params.to = to;
 
       await api.adminExport(token, type, params);
+      setSuccess(t("admin.shell.exportReady"));
     } catch (e) {
       setError(e.message || t("admin.export.downloadError"));
     } finally {
@@ -60,7 +64,9 @@ export default function AdminExportSection({ token, role = "admin" }) {
     }
   };
 
-  const sendReport = async () => {
+  const sendReport = async (event) => {
+    event.preventDefault();
+    if (sendingReport || invalidPeriod) return;
     try {
       setSendingReport(true);
       setError("");
@@ -130,41 +136,45 @@ export default function AdminExportSection({ token, role = "admin" }) {
         </p>
       </div>
 
-      <div className="rounded-2xl border bg-blue-50 p-4 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-blue-800">
-          <Mail size={16} />
-          {t("admin.export.emailSectionTitle")}
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
-          <input
-            type="email"
-            value={reportEmail}
-            onChange={(e) => setReportEmail(e.target.value)}
-            placeholder={t("admin.export.emailPlaceholder")}
-            className="h-11 rounded-xl border px-3 bg-white"
-          />
-          <button
-            type="button"
-            disabled={sendingReport}
-            onClick={sendReport}
-            className="h-11 px-4 rounded-xl bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-60"
-          >
-            {sendingReport ? t("admin.export.sending") : t("admin.export.sendButton")}
-          </button>
-        </div>
-        <p className="text-xs text-blue-700">
-          {t("admin.export.smtpHint")}
-        </p>
-      </div>
+      {invalidPeriod && <p className="text-sm text-red-700" role="alert">{t("admin.shell.invalidDateRange")}</p>}
+
+      {canAccessFinance(role) && (
+        <form onSubmit={sendReport} className="rounded-2xl border bg-blue-50 p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-blue-800">
+            <Mail size={16} />
+            {t("admin.export.emailSectionTitle")}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3">
+            <input
+              type="email"
+              value={reportEmail}
+              onChange={(e) => setReportEmail(e.target.value)}
+              aria-label={t("admin.export.emailPlaceholder")}
+              placeholder={t("admin.export.emailPlaceholder")}
+              className="h-11 rounded-xl border px-3 bg-white"
+            />
+            <button
+              type="submit"
+              disabled={sendingReport || invalidPeriod}
+              className="h-11 px-4 rounded-xl bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-60"
+            >
+              {sendingReport ? t("admin.export.sending") : t("admin.export.sendButton")}
+            </button>
+          </div>
+          <p className="text-xs text-blue-700">
+            {t("admin.export.smtpHint")}
+          </p>
+        </form>
+      )}
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3" role="alert">
           {error}
         </div>
       )}
 
       {success && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 p-3">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 p-3" role="status">
           {success}
         </div>
       )}
@@ -186,7 +196,7 @@ export default function AdminExportSection({ token, role = "admin" }) {
 
             <button
               type="button"
-              disabled={loadingType === item.type}
+              disabled={Boolean(loadingType) || (item.dateFilter && invalidPeriod)}
               onClick={() => download(item.type)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border hover:bg-mist-100 disabled:opacity-60"
             >

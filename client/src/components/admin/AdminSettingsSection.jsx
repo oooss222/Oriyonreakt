@@ -6,6 +6,8 @@ import { useI18n } from "../../i18n";
 export default function AdminSettingsSection({ token }) {
   const { t } = useI18n();
   const [loading, setLoading] = React.useState(true);
+  const [loaded, setLoaded] = React.useState(false);
+  const [loadAttempt, retryLoad] = React.useReducer((value) => value + 1, 0);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
   const [success, setSuccess] = React.useState("");
@@ -23,6 +25,8 @@ export default function AdminSettingsSection({ token }) {
 
   React.useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setError("");
 
     api
       .adminGetSettings(token)
@@ -40,6 +44,7 @@ export default function AdminSettingsSection({ token }) {
           accountantReportEmail: data.accountantReportEmail || "",
           monthlyReportEnabled: Boolean(data.monthlyReportEnabled),
         });
+        setLoaded(true);
       })
       .catch((e) => {
         if (alive) setError(e.message || t("admin.settings.loadError"));
@@ -51,10 +56,11 @@ export default function AdminSettingsSection({ token }) {
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [token, loadAttempt]);
 
   const submit = async (e) => {
     e.preventDefault();
+    if (saving || !loaded) return;
 
     try {
       setSaving(true);
@@ -97,6 +103,15 @@ export default function AdminSettingsSection({ token }) {
     return <div className="admin-panel p-5 animate-pulse h-56" />;
   }
 
+  if (!loaded) {
+    return (
+      <div role="alert" className="admin-panel p-4">
+        <p className="text-red-700">{error || t("admin.settings.loadError")}</p>
+        <button type="button" className="admin-button mt-3" onClick={retryLoad}>{t("admin.shell.retry")}</button>
+      </div>
+    );
+  }
+
   return (
     <div className="admin-panel p-4 md:p-5 space-y-5">
       <div>
@@ -111,13 +126,13 @@ export default function AdminSettingsSection({ token }) {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3" role="alert">
           {error}
         </div>
       )}
 
       {success && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 p-3">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 p-3" role="status">
           {success}
         </div>
       )}

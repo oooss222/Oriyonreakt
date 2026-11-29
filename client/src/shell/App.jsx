@@ -78,6 +78,7 @@ function StickyMobileAd() {
 
 export default function App() {
   const layout = useLayoutConfig();
+  const Content = layout.ownMain ? "div" : "main";
 
   React.useEffect(() => {
     const heartbeat = setInterval(() => {
@@ -108,7 +109,7 @@ export default function App() {
         <Header variant={layout.headerVariant} />
       )}
 
-      <main
+      <Content
         className={`flex-1 min-w-0 ${layout.animateMain ? "animate-fade-in" : ""} ${
           layout.mobileBottomPadding
             ? "pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0"
@@ -118,7 +119,7 @@ export default function App() {
         <React.Suspense fallback={<RouteFallback />}>
           <Outlet />
         </React.Suspense>
-      </main>
+      </Content>
 
       {layout.showFooter && <Footer />}
       {layout.showMobileNav && <StickyMobileAd />}

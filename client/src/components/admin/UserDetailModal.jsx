@@ -1,4 +1,5 @@
 import React from "react";
+import AdminSheetDialog from "./AdminSheetDialog";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -44,6 +45,9 @@ export default function UserDetailModal({
   const [adjustDescription, setAdjustDescription] = React.useState("");
   const [adjustLoading, setAdjustLoading] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
+  const [actionError, setActionError] = React.useState("");
+  const [walletError, setWalletError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
 
   const isSuperAdmin = (currentUser?.role || "user") === "super_admin";
 
@@ -73,7 +77,7 @@ export default function UserDetailModal({
   const manageable = user ? canManageUser(currentUser, user) : false;
 
   const changeRole = async (nextRole) => {
-    if (!isSuperAdmin || !user) return;
+    if (!isSuperAdmin || !user || !manageable || readOnly || actionLoading) return;
 
     const ok = confirm(
       t("admin.userDetail.roleChangeConfirm", {
@@ -85,18 +89,21 @@ export default function UserDetailModal({
 
     try {
       setActionLoading(true);
+      setActionError("");
+      setNotice("");
       const updated = await api.adminSetUserRole(token, getId(user), nextRole);
       setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
       onUserUpdated?.(updated);
+      setNotice(t("admin.shell.saved"));
     } catch (e) {
-      alert(e.message || t("admin.userDetail.roleChangeError"));
+      setActionError(e.message || t("admin.userDetail.roleChangeError"));
     } finally {
       setActionLoading(false);
     }
   };
 
   const toggleBlock = async () => {
-    if (!user || !manageable) return;
+    if (!user || !manageable || readOnly || actionLoading) return;
 
     const ok = confirm(
       user.isBlocked
@@ -107,21 +114,24 @@ export default function UserDetailModal({
 
     try {
       setActionLoading(true);
+      setActionError("");
+      setNotice("");
       const updated = user.isBlocked
         ? await api.adminUnblockUser(token, getId(user))
         : await api.adminBlockUser(token, getId(user));
 
       setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
       onUserUpdated?.(updated);
+      setNotice(t("admin.shell.saved"));
     } catch (e) {
-      alert(e.message || t("admin.userDetail.blockError"));
+      setActionError(e.message || t("admin.userDetail.blockError"));
     } finally {
       setActionLoading(false);
     }
   };
 
   const toggleBusinessVerify = async () => {
-    if (!user || user.sellerType !== "company" || readOnly) return;
+    if (!user || user.sellerType !== "company" || readOnly || actionLoading) return;
 
     const nextVerified = !user.businessVerified;
     const companyName = user.companyName || user.name;
@@ -136,6 +146,8 @@ export default function UserDetailModal({
 
     try {
       setActionLoading(true);
+      setActionError("");
+      setNotice("");
       const updated = await api.adminVerifyBusiness(
         token,
         getId(user),
@@ -144,15 +156,16 @@ export default function UserDetailModal({
 
       setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
       onUserUpdated?.(updated);
+      setNotice(t("admin.shell.saved"));
     } catch (e) {
-      alert(e.message || t("admin.userDetail.verifyError"));
+      setActionError(e.message || t("admin.userDetail.verifyError"));
     } finally {
       setActionLoading(false);
     }
   };
 
   const toggleBusinessAccount = async () => {
-    if (!user || readOnly) return;
+    if (!user || readOnly || actionLoading) return;
 
     if (user.sellerType === "company") {
       const ok = confirm(
@@ -164,13 +177,16 @@ export default function UserDetailModal({
 
       try {
         setActionLoading(true);
+        setActionError("");
+        setNotice("");
         const updated = await api.adminSetBusinessAccount(token, getId(user), {
           sellerType: "private",
         });
         setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
         onUserUpdated?.(updated);
+        setNotice(t("admin.shell.saved"));
       } catch (e) {
-        alert(e.message || t("admin.userDetail.disableBusinessError"));
+        setActionError(e.message || t("admin.userDetail.disableBusinessError"));
       } finally {
         setActionLoading(false);
       }
@@ -191,21 +207,24 @@ export default function UserDetailModal({
 
     try {
       setActionLoading(true);
+      setActionError("");
+      setNotice("");
       const updated = await api.adminSetBusinessAccount(token, getId(user), {
         sellerType: "company",
         companyName: String(companyName).trim(),
       });
       setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
       onUserUpdated?.(updated);
+      setNotice(t("admin.shell.saved"));
     } catch (e) {
-      alert(e.message || t("admin.userDetail.enableBusinessError"));
+      setActionError(e.message || t("admin.userDetail.enableBusinessError"));
     } finally {
       setActionLoading(false);
     }
   };
 
   const toggleAutoBump = async () => {
-    if (!isSuperAdmin || !user || user.sellerType !== "company" || readOnly) {
+    if (!isSuperAdmin || !user || user.sellerType !== "company" || readOnly || actionLoading) {
       return;
     }
 
@@ -234,14 +253,17 @@ export default function UserDetailModal({
 
       try {
         setActionLoading(true);
+        setActionError("");
+        setNotice("");
         const updated = await api.adminSetAutoBump(token, getId(user), {
           enabled: true,
           intervalHours,
         });
         setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
         onUserUpdated?.(updated);
+        setNotice(t("admin.shell.saved"));
       } catch (e) {
-        alert(e.message || t("admin.userDetail.autoBumpError"));
+        setActionError(e.message || t("admin.userDetail.autoBumpError"));
       } finally {
         setActionLoading(false);
       }
@@ -255,25 +277,28 @@ export default function UserDetailModal({
 
     try {
       setActionLoading(true);
+      setActionError("");
+      setNotice("");
       const updated = await api.adminSetAutoBump(token, getId(user), {
         enabled: false,
       });
       setDetail((prev) => ({ ...prev, user: { ...prev.user, ...updated } }));
       onUserUpdated?.(updated);
+      setNotice(t("admin.shell.saved"));
     } catch (e) {
-      alert(e.message || t("admin.userDetail.autoBumpError"));
+      setActionError(e.message || t("admin.userDetail.autoBumpError"));
     } finally {
       setActionLoading(false);
     }
   };
 
   const adjustWallet = async (sign) => {
-    if (!isSuperAdmin || !user) return;
+    if (!isSuperAdmin || !user || readOnly || adjustLoading || actionLoading) return;
 
     const value = Number(String(adjustAmount).replace(",", "."));
 
     if (!Number.isFinite(value) || value <= 0) {
-      alert(t("admin.userDetail.invalidAmount"));
+      setWalletError(t("admin.userDetail.invalidAmount"));
       return;
     }
 
@@ -288,6 +313,8 @@ export default function UserDetailModal({
 
     try {
       setAdjustLoading(true);
+      setWalletError("");
+      setNotice("");
       const result = await api.adminAdjustUserWallet(
         token,
         getId(user),
@@ -301,10 +328,11 @@ export default function UserDetailModal({
         transactions: result.transactions,
       }));
       onUserUpdated?.(result.user);
+      setNotice(t("admin.shell.saved"));
       setAdjustAmount("");
       setAdjustDescription("");
     } catch (e) {
-      alert(e.message || t("admin.userDetail.walletAdjustError"));
+      setWalletError(e.message || t("admin.userDetail.walletAdjustError"));
     } finally {
       setAdjustLoading(false);
     }
@@ -321,20 +349,7 @@ export default function UserDetailModal({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <>
-      <button
-        type="button"
-        className="sheet-backdrop sheet-backdrop--top"
-        aria-label={t("common.close")}
-        onClick={onClose}
-      />
-
-      <div
-        className="sheet sheet--top sheet--dialog sheet--dialog-lg"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="user-detail-modal-title"
-      >
+    <AdminSheetDialog labelId="user-detail-modal-title" onClose={() => { if (!actionLoading && !adjustLoading) onClose(); }} large>
         <div className="sheet__handle sm:hidden" aria-hidden="true" />
 
         <div className="sheet__header">
@@ -351,6 +366,8 @@ export default function UserDetailModal({
           <button
             type="button"
             onClick={onClose}
+            autoFocus
+            disabled={actionLoading || adjustLoading}
             className="btn-ghost p-2"
             aria-label={t("common.close")}
           >
@@ -364,8 +381,9 @@ export default function UserDetailModal({
           )}
 
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700">
-              {error}
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700" role="alert">
+              <p>{error}</p>
+              <button type="button" className="btn btn-secondary mt-2" onClick={load}>{t("admin.shell.retry")}</button>
             </div>
           )}
 
@@ -446,6 +464,8 @@ export default function UserDetailModal({
                   )}
                 </div>
 
+                {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+                {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
                 <div className="flex flex-wrap gap-2">
                   <Link
                     to={`/seller/${getId(user)}`}
@@ -458,7 +478,7 @@ export default function UserDetailModal({
                   {!readOnly && (
                     <button
                       type="button"
-                      disabled={!manageable || actionLoading}
+                      disabled={!manageable || actionLoading || adjustLoading}
                       onClick={toggleBlock}
                       className={`btn btn-sm disabled:opacity-40 ${
                         user.isBlocked
@@ -474,7 +494,7 @@ export default function UserDetailModal({
                   {!readOnly && user.sellerType === "company" && (
                     <button
                       type="button"
-                      disabled={actionLoading}
+                      disabled={actionLoading || adjustLoading}
                       onClick={toggleBusinessVerify}
                       className={`btn btn-sm disabled:opacity-40 ${
                         user.businessVerified
@@ -492,7 +512,7 @@ export default function UserDetailModal({
                   {!readOnly && (
                     <button
                       type="button"
-                      disabled={actionLoading}
+                      disabled={actionLoading || adjustLoading}
                       onClick={toggleBusinessAccount}
                       className={`btn btn-sm disabled:opacity-40 ${
                         user.sellerType === "company"
@@ -510,7 +530,7 @@ export default function UserDetailModal({
                   {isSuperAdmin && !readOnly && user.sellerType === "company" && (
                     <button
                       type="button"
-                      disabled={actionLoading}
+                      disabled={actionLoading || adjustLoading}
                       onClick={toggleAutoBump}
                       className={`btn btn-sm disabled:opacity-40 ${
                         user.listingAutoBumpEnabled
@@ -526,12 +546,13 @@ export default function UserDetailModal({
                   )}
                 </div>
 
-                {isSuperAdmin && !readOnly && (
+                {isSuperAdmin && !readOnly && manageable && (
                   <div>
                     <div className="mb-1 text-sm font-medium">{t("admin.userDetail.roleLabel")}</div>
                     <select
+                      aria-label={t("admin.userDetail.roleLabel")}
                       value={user.role || "user"}
-                      disabled={actionLoading}
+                      disabled={actionLoading || adjustLoading}
                       onChange={(e) => changeRole(e.target.value)}
                       className="input h-10"
                     >
@@ -574,6 +595,7 @@ export default function UserDetailModal({
                 {isSuperAdmin && !readOnly && (
                   <div className="space-y-3 rounded-xl border border-ink/10 bg-mist/60 p-3">
                     <div className="text-sm font-medium">{t("admin.userDetail.balanceAdjustment")}</div>
+                    {walletError && <p role="alert" className="text-sm text-red-700">{walletError}</p>}
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <input
                         value={adjustAmount}
@@ -593,7 +615,7 @@ export default function UserDetailModal({
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        disabled={adjustLoading}
+                        disabled={adjustLoading || actionLoading}
                         onClick={() => adjustWallet(1)}
                         className="btn btn-lagoon btn-sm disabled:opacity-60"
                       >
@@ -601,7 +623,7 @@ export default function UserDetailModal({
                       </button>
                       <button
                         type="button"
-                        disabled={adjustLoading}
+                        disabled={adjustLoading || actionLoading}
                         onClick={() => adjustWallet(-1)}
                         className="btn btn-danger btn-sm disabled:opacity-60"
                       >
@@ -654,8 +676,7 @@ export default function UserDetailModal({
             </>
           )}
         </div>
-      </div>
-    </>,
+    </AdminSheetDialog>,
     document.body
   );
 }

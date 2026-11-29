@@ -5,118 +5,60 @@ import { api } from "../lib/api";
 import { REPORT_REASON_LABELS } from "../data/reportReasons";
 import { subscribeModerationQueue } from "../lib/moderationSocket";
 import { useI18n } from "../i18n";
+import { useAdminData } from "../lib/useAdminData";
+import { useAdminListParams } from "../lib/useAdminListParams";
+import AdminPagination from "./admin/AdminPagination";
 
-export default function ModerationReports({ token }) {
+const PAGE_SIZE = 24;
+const DEFAULT_FILTERS = { reportStatus: "pending" };
+const STATUSES = ["pending", "reviewed", "dismissed"];
+
+export default function ModerationReports({ token, onQueueChanged }) {
   const { t, lang } = useI18n();
   const numberLocale = lang === "en" ? "en-US" : lang === "tg" ? "tg-TJ" : "ru-RU";
-  const [items, setItems] = React.useState([]);
-  const [groups, setGroups] = React.useState([]);
-  const [status, setStatus] = React.useState("pending");
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState("");
+  const { filters, page, setFilter, setPage } = useAdminListParams(DEFAULT_FILTERS);
+  const status = STATUSES.includes(filters.reportStatus) ? filters.reportStatus : "pending";
   const [actionLoadingId, setActionLoadingId] = React.useState("");
+  const [actionError, setActionError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
 
-  const load = React.useCallback(async () => {
+  const request = React.useCallback((signal) => api.moderationReports(token, status, {
+    grouped: status === "pending",
+    limit: PAGE_SIZE + 1,
+    offset: (page - 1) * PAGE_SIZE,
+    signal,
+  }), [token, status, page]);
+  const { data, error, refreshing, refresh: load } = useAdminData(request);
+  const rows = data?.slice(0, PAGE_SIZE) || [];
+  const busy = Boolean(actionLoadingId) || refreshing;
+
+  React.useEffect(() => subscribeModerationQueue(load), [load]);
+
+  const changeReport = async (item, operation) => {
+    if (busy) return;
+    if (operation === "deleteListing" && !confirm(t("admin.shell.confirmDeleteReportedListing", {
+      title: item.listingTitle || t("admin.listings.untitled"),
+      id: item.listingId,
+    }))) return;
+    if (operation === "blockOwner" && !confirm(t("admin.reports.blockOwnerConfirm", {
+      owner: item.listingOwnerName || item.listingOwnerId,
+    }))) return;
+
+    setActionLoadingId(item.id);
+    setActionError("");
+    setNotice("");
     try {
-      setRefreshing(true);
-      setError("");
+      if (operation === "review") await api.moderationReviewReport(token, item.id);
+      else if (operation === "dismiss") await api.moderationDismissReport(token, item.id);
+      else if (operation === "deleteListing") await api.moderationReportDeleteListing(token, item.id);
+      else await api.moderationReportBlockOwner(token, item.id);
 
-      const data =
-        status === "pending"
-          ? await api.moderationReportsGrouped(token, status)
-          : await api.moderationReports(token, status);
-
-      if (status === "pending") {
-        setGroups(Array.isArray(data) ? data : []);
-        setItems([]);
-      } else {
-        setItems(Array.isArray(data) ? data : []);
-        setGroups([]);
-      }
-    } catch (e) {
-      setError(e.message || t("admin.reports.loadError"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, status, t]);
-
-  React.useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
-
-  React.useEffect(() => {
-    return subscribeModerationQueue(() => {
+      setNotice(t("admin.shell.saved"));
       load();
-    });
-  }, [load]);
-
-  const removeGroup = (listingId) => {
-    setGroups((prev) =>
-      prev.filter((group) => String(group.listingId) !== String(listingId))
-    );
-  };
-
-  const handleReview = async (id, listingId) => {
-    try {
-      setActionLoadingId(id);
-      await api.moderationReviewReport(token, id);
-      if (listingId) removeGroup(listingId);
-      else setItems((prev) => prev.filter((item) => item.id !== id));
+      onQueueChanged?.();
     } catch (e) {
-      alert(e.message || t("admin.reports.reviewError"));
-    } finally {
-      setActionLoadingId("");
-    }
-  };
-
-  const handleDismiss = async (id, listingId) => {
-    try {
-      setActionLoadingId(id);
-      await api.moderationDismissReport(token, id);
-      if (listingId) removeGroup(listingId);
-      else setItems((prev) => prev.filter((item) => item.id !== id));
-    } catch (e) {
-      alert(e.message || t("admin.reports.dismissError"));
-    } finally {
-      setActionLoadingId("");
-    }
-  };
-
-  const handleDeleteListing = async (item) => {
-    const ok = confirm(
-      t("admin.reports.deleteListingConfirm", {
-        title: item.listingTitle || t("admin.listings.untitled"),
-      })
-    );
-    if (!ok) return;
-
-    try {
-      setActionLoadingId(item.id);
-      await api.moderationReportDeleteListing(token, item.id);
-      if (item.listingId) removeGroup(item.listingId);
-      else setItems((prev) => prev.filter((row) => row.id !== item.id));
-    } catch (e) {
-      alert(e.message || t("admin.reports.deleteListingError"));
-    } finally {
-      setActionLoadingId("");
-    }
-  };
-
-  const handleBlockOwner = async (item) => {
-    const ownerLabel = item.listingOwnerName || t("admin.reports.sellerFallback");
-    const ok = confirm(t("admin.reports.blockOwnerConfirm", { owner: ownerLabel }));
-    if (!ok) return;
-
-    try {
-      setActionLoadingId(item.id);
-      await api.moderationReportBlockOwner(token, item.id);
-      if (item.listingId) removeGroup(item.listingId);
-      else setItems((prev) => prev.filter((row) => row.id !== item.id));
-    } catch (e) {
-      alert(e.message || t("admin.reports.blockOwnerError"));
+      setActionError(e.status === 409 ? t("admin.shell.conflict") : e.message || t(`admin.reports.${operation}Error`));
+      if (e.status === 409 || e.status === 404) load();
     } finally {
       setActionLoadingId("");
     }
@@ -127,14 +69,6 @@ export default function ModerationReports({ token }) {
     reviewed: t("admin.reports.statusReviewed"),
     dismissed: t("admin.reports.statusDismissed"),
   };
-
-  if (loading) {
-    return (
-      <div className="rounded-2xl border bg-white p-4 md:p-5 text-sm text-ink-500">
-        {t("admin.reports.loading")}
-      </div>
-    );
-  }
 
   return (
     <div className="rounded-2xl border bg-white p-4 md:p-5 space-y-5">
@@ -162,18 +96,20 @@ export default function ModerationReports({ token }) {
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+      {(error || actionError) && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+          {actionError || error.message || t("admin.reports.loadError")}
         </div>
       )}
+      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
 
       <div className="flex flex-wrap gap-2">
         {["pending", "reviewed", "dismissed"].map((value) => (
           <button
             key={value}
             type="button"
-            onClick={() => setStatus(value)}
+            aria-pressed={status === value}
+            onClick={() => setFilter("reportStatus", value)}
             className={`px-4 py-2 rounded-xl border text-sm font-medium transition ${
               status === value
                 ? "bg-ink-900 text-white border-ink-900"
@@ -185,17 +121,15 @@ export default function ModerationReports({ token }) {
         ))}
       </div>
 
-      {status === "pending" && groups.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-mist-200 p-8 text-center text-ink-500">
-          {t("admin.reports.empty")}
-        </div>
-      ) : status !== "pending" && items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-mist-200 p-8 text-center text-ink-500">
-          {t("admin.reports.empty")}
+      <AdminPagination page={page} setPage={setPage} hasNext={data?.length > PAGE_SIZE} busy={refreshing} />
+
+      {rows.length === 0 ? !error && (
+        <div role="status" className="rounded-2xl border border-dashed border-mist-200 p-8 text-center text-ink-500">
+          {t(refreshing ? "admin.reports.loading" : "admin.reports.empty")}
         </div>
       ) : status === "pending" ? (
         <div className="space-y-4">
-          {groups.map((group) => {
+          {rows.map((group) => {
             const primary = group.reports?.[0];
             if (!primary) return null;
 
@@ -254,8 +188,8 @@ export default function ModerationReports({ token }) {
                     <button
                       type="button"
                       className="btn py-2 rounded-xl disabled:opacity-60 text-red-700 border-red-200 hover:bg-red-50"
-                      disabled={actionLoadingId === primary.id}
-                      onClick={() => handleDeleteListing(primary)}
+                      disabled={busy}
+                      onClick={() => changeReport(primary, "deleteListing")}
                     >
                       <Trash2 className="w-4 h-4" />
                       {t("admin.reports.deleteListing")}
@@ -265,22 +199,14 @@ export default function ModerationReports({ token }) {
                       <button
                         type="button"
                         className="btn py-2 rounded-xl disabled:opacity-60 text-red-700 border-red-200 hover:bg-red-50"
-                        disabled={actionLoadingId === primary.id}
-                        onClick={() => handleBlockOwner(primary)}
+                        disabled={busy}
+                        onClick={() => changeReport(primary, "blockOwner")}
                       >
                         <Ban className="w-4 h-4" />
                         {t("admin.reports.block")}
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      className="btn btn-primary py-2 rounded-xl disabled:opacity-60"
-                      disabled={actionLoadingId === primary.id}
-                      onClick={() => handleReview(primary.id, group.listingId)}
-                    >
-                      {t("admin.reports.reviewed")}
-                    </button>
                   </div>
                 </div>
 
@@ -299,6 +225,16 @@ export default function ModerationReports({ token }) {
                       {item.details && (
                         <p className="text-ink-700 mt-1">{item.details}</p>
                       )}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" className="btn btn-primary py-1.5" disabled={busy}
+                          onClick={() => changeReport(item, "review")}>
+                          {t("admin.reports.reviewed")}
+                        </button>
+                        <button type="button" className="btn py-1.5" disabled={busy}
+                          onClick={() => changeReport(item, "dismiss")}>
+                          {t("admin.reports.dismiss")}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -308,7 +244,7 @@ export default function ModerationReports({ token }) {
         </div>
       ) : (
         <div className="space-y-3">
-          {items.map((item) => (
+          {rows.map((item) => (
             <div
               key={item.id}
               className="rounded-2xl border border-mist-200 p-4 space-y-3"
@@ -358,49 +294,7 @@ export default function ModerationReports({ token }) {
                     {t("admin.reports.open")}
                   </Link>
 
-                  {status === "pending" && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn py-2 rounded-xl disabled:opacity-60 text-red-700 border-red-200 hover:bg-red-50"
-                        disabled={actionLoadingId === item.id}
-                        onClick={() => handleDeleteListing(item)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        {t("admin.reports.deleteListing")}
-                      </button>
 
-                      {item.listingOwnerId && (
-                        <button
-                          type="button"
-                          className="btn py-2 rounded-xl disabled:opacity-60 text-red-700 border-red-200 hover:bg-red-50"
-                          disabled={actionLoadingId === item.id}
-                          onClick={() => handleBlockOwner(item)}
-                        >
-                          <Ban className="w-4 h-4" />
-                          {t("admin.reports.blockSeller")}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        className="btn btn-primary py-2 rounded-xl disabled:opacity-60"
-                        disabled={actionLoadingId === item.id}
-                        onClick={() => handleReview(item.id)}
-                      >
-                        {t("admin.reports.reviewed")}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn py-2 rounded-xl disabled:opacity-60"
-                        disabled={actionLoadingId === item.id}
-                        onClick={() => handleDismiss(item.id)}
-                      >
-                        {t("admin.reports.dismiss")}
-                      </button>
-                    </>
-                  )}
                 </div>
               </div>
             </div>
