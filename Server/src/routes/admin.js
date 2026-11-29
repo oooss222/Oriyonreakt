@@ -1470,7 +1470,11 @@ router.get(
   requireRole("admin", "super_admin"),
   async (req, res) => {
     try {
-      const items = await AdCampaign.listAll();
+      const items = await AdCampaign.listAll({
+        search: String(req.query.q || "").trim(),
+        limit: req.query.limit,
+        offset: req.query.offset,
+      });
 
       return res.json(items);
     } catch (e) {

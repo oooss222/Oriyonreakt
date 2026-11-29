@@ -1,4 +1,4 @@
-const { query } = require("../db");
+const { query, mapUser } = require("../db");
 
 const REASONS = new Set([
   "fraud",
@@ -80,7 +80,7 @@ class ReportModel {
       JOIN users u ON u.id = r.reporter_id
       LEFT JOIN users ou ON ou.id = l.owner
       WHERE r.status = $1
-      ORDER BY r.created_at DESC
+      ORDER BY r.created_at DESC, r.id DESC
       LIMIT $2 OFFSET $3
       `,
       [status, safeLimit, safeOffset]
@@ -112,7 +112,7 @@ class ReportModel {
       LEFT JOIN users ou ON ou.id = l.owner
       WHERE r.status = $1
       GROUP BY r.listing_id, l.title, l.owner, ou.name
-      ORDER BY COUNT(*) DESC, MAX(r.created_at) DESC
+      ORDER BY COUNT(*) DESC, MAX(r.created_at) DESC, r.listing_id
       LIMIT $2 OFFSET $3
       `,
       [status, safeLimit, safeOffset]
@@ -138,7 +138,7 @@ class ReportModel {
       LEFT JOIN users ou ON ou.id = l.owner
       WHERE r.status = $1
         AND r.listing_id = ANY($2::uuid[])
-      ORDER BY r.created_at DESC
+      ORDER BY r.created_at DESC, r.id DESC
       `,
       [status, listingIds]
     );
@@ -169,6 +169,11 @@ class ReportModel {
     }));
   }
 
+  static async countPending() {
+    const result = await query("SELECT COUNT(*)::int AS count FROM listing_reports WHERE status = 'pending'");
+    return result.rows[0].count;
+  }
+
   static async findById(id) {
     const result = await query(
       `
@@ -191,7 +196,37 @@ class ReportModel {
     return mapReport(result.rows[0]);
   }
 
-  static async updateStatus(id, status, reviewerId) {
+  static async blockOwnerFromPending({ reportId, reviewerId, ownerId, ownerRole }) {
+    const result = await query(
+      `
+      WITH pending_report AS (
+        SELECT r.id
+        FROM listing_reports r
+        JOIN listings l ON l.id = r.listing_id
+        WHERE r.id = $1 AND r.status = 'pending' AND l.owner = $3
+        FOR UPDATE OF r
+      ),
+      blocked_owner AS (
+        UPDATE users
+        SET is_blocked = true, trust_level = 'blocked', updated_at = now()
+        WHERE id = $3 AND role = $4 AND EXISTS (SELECT 1 FROM pending_report)
+        RETURNING *
+      ),
+      reviewed_report AS (
+        UPDATE listing_reports
+        SET status = 'reviewed', reviewed_by = $2, reviewed_at = now()
+        WHERE id IN (SELECT id FROM pending_report)
+          AND EXISTS (SELECT 1 FROM blocked_owner)
+        RETURNING id
+      )
+      SELECT blocked_owner.* FROM blocked_owner CROSS JOIN reviewed_report
+      `,
+      [reportId, reviewerId, ownerId, ownerRole]
+    );
+    return mapUser(result.rows[0]);
+  }
+
+  static async updateStatus(id, status, reviewerId, { pendingOnly = false } = {}) {
     const result = await query(
       `
       UPDATE listing_reports
@@ -199,10 +234,10 @@ class ReportModel {
         status = $2,
         reviewed_by = $3,
         reviewed_at = now()
-      WHERE id = $1
+      WHERE id = $1 AND (NOT $4 OR status = 'pending')
       RETURNING *
       `,
-      [id, status, reviewerId]
+      [id, status, reviewerId, pendingOnly]
     );
 
     return mapReport(result.rows[0]);

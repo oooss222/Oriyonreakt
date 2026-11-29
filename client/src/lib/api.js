@@ -5,6 +5,7 @@ import {
 } from "./recommendationProfile";
 import { hasAnalyticsConsent } from "./cookieConsent";
 import { ApiError } from "./apiError";
+import { downloadBlob } from "./download";
 
 const LANG_STORAGE_KEY = "diyor_lang";
 const NETWORK_ERROR_MESSAGES = {
@@ -39,6 +40,7 @@ async function request(
     method = "GET",
     body,
     token,
+    signal,
     headers: extraHeaders = {},
   } = {}
 ) {
@@ -61,6 +63,7 @@ async function request(
       {
         method,
         headers,
+        signal,
 
         body: body
           ? body instanceof FormData
@@ -70,6 +73,7 @@ async function request(
       }
     );
   } catch (err) {
+    if (signal?.aborted) throw err;
     throw new ApiError(localizedMessage(NETWORK_ERROR_MESSAGES), {
       kind: "network",
       cause: err,
@@ -96,7 +100,7 @@ async function request(
       }
     } catch {}
 
-    if (res.status === 401 && token) {
+    if (res.status === 401 && token && !signal?.aborted && localStorage.getItem("auth_token") === token) {
       localStorage.removeItem("auth_token");
     }
 
@@ -153,9 +157,10 @@ export const api = {
       body: data,
     }),
 
-  me: (token) =>
+  me: (token, signal) =>
     request("/users/me", {
       token,
+      signal,
     }),
 
   sellerPublic: (id) => request(`/users/${id}/public`),
@@ -523,16 +528,17 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/users${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/users${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
-  adminStats: (token) =>
+  adminStats: (token, signal) =>
     request("/admin/stats", {
       token,
+      signal,
     }),
 
-  adminFinanceSummary: (token) =>
-    request("/admin/finance/summary", { token }),
+  adminFinanceSummary: (token, signal) =>
+    request("/admin/finance/summary", { token, signal }),
 
   adminFinanceTransactions: (token, params = {}) => {
     const qs = new URLSearchParams();
@@ -549,6 +555,7 @@ export const api = {
 
     return request(`/admin/finance/transactions${query ? `?${query}` : ""}`, {
       token,
+      signal: params.signal,
     });
   },
 
@@ -560,7 +567,7 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/finance/reports${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/finance/reports${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
   adminFinancePayments: (token) =>
@@ -673,9 +680,15 @@ export const api = {
       body: { status },
     }),
 
-  adminAdStats: (token) => request("/admin/ads/stats", { token }),
+  adminAdStats: (token, signal) => request("/admin/ads/stats", { token, signal }),
 
-  adminAds: (token) => request("/admin/ads", { token }),
+  adminAds: (token, { q, limit, offset, signal } = {}) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (limit) params.set("limit", limit);
+    if (offset) params.set("offset", offset);
+    return request(`/admin/ads${params.size ? `?${params}` : ""}`, { token, signal });
+  },
 
   adminCreateAd: (token, body) =>
     request("/admin/ads", {
@@ -705,7 +718,7 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/finance/promotions${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/finance/promotions${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
   adminFinanceAudit: (token, params = {}) => {
@@ -718,7 +731,7 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/finance/audit${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/finance/audit${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
   adminFinanceSendReport: (token, body = {}) =>
@@ -833,7 +846,7 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/listings${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/listings${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
   adminSetListingStatus: (token, listingId, status) =>
@@ -852,21 +865,16 @@ export const api = {
 
     const query = qs.toString();
 
-    return request(`/admin/audit${query ? `?${query}` : ""}`, { token });
+    return request(`/admin/audit${query ? `?${query}` : ""}`, { token, signal: params.signal });
   },
 
-  moderationListings: (
-    token,
-    status = "pending"
-  ) =>
-    request(
-      `/moderation/listings?status=${encodeURIComponent(
-        status
-      )}`,
-      {
-        token,
-      }
-    ),
+  moderationListings: (token, status = "pending", { q, limit, offset, signal } = {}) => {
+    const params = new URLSearchParams({ status });
+    if (q) params.set("q", q);
+    if (limit) params.set("limit", limit);
+    if (offset) params.set("offset", offset);
+    return request(`/moderation/listings?${params}`, { token, signal });
+  },
 
   moderationApproveListing: (
     token,
@@ -896,13 +904,13 @@ export const api = {
       }
     ),
 
-  moderationReports: (token, status = "pending") =>
-    request(
-      `/moderation/reports?status=${encodeURIComponent(status)}`,
-      {
-        token,
-      }
-    ),
+  moderationReports: (token, status = "pending", { grouped, limit, offset, signal } = {}) => {
+    const params = new URLSearchParams({ status });
+    if (grouped) params.set("grouped", "1");
+    if (limit) params.set("limit", limit);
+    if (offset) params.set("offset", offset);
+    return request(`/moderation/reports?${params}`, { token, signal });
+  },
 
   moderationReviewReport: (token, reportId) =>
     request(`/moderation/reports/${reportId}/review`, {
@@ -928,16 +936,10 @@ export const api = {
       token,
     }),
 
-  moderationQueueCount: (token) =>
-    request("/moderation/queue-count", { token }),
+  moderationQueueCount: (token, { reports = false, signal } = {}) =>
+    request(reports ? "/moderation/queue-count?reports=1" : "/moderation/queue-count", { token, signal }),
 
-  moderationStats: (token) => request("/moderation/stats", { token }),
-
-  moderationReportsGrouped: (token, status = "pending") =>
-    request(
-      `/moderation/reports?status=${encodeURIComponent(status)}&grouped=1`,
-      { token }
-    ),
+  moderationStats: (token, signal) => request("/moderation/stats", { token, signal }),
 
   moderationApproveAppeal: (token, listingId) =>
     request(`/moderation/listings/${listingId}/appeal/approve`, {
@@ -965,8 +967,8 @@ export const api = {
 
   sitePolicy: () => request("/settings/policy"),
 
-  adminAnalytics: (token, days = 30) =>
-    request(`/admin/analytics?days=${encodeURIComponent(days)}`, { token }),
+  adminAnalytics: (token, days = 30, signal) =>
+    request(`/admin/analytics?days=${encodeURIComponent(days)}`, { token, signal }),
 
   adminGetSettings: (token) =>
     request("/admin/settings", { token }),
@@ -1010,15 +1012,7 @@ export const api = {
       throw new Error(message);
     }
 
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = blobUrl;
-    link.download = `${type}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(blobUrl);
+    downloadBlob(await res.blob(), `${type}.csv`);
   },
 };
 

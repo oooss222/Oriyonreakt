@@ -2,6 +2,8 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { FileText, Trash2, Archive, ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
+import { useAdminListParams } from "../../lib/useAdminListParams";
 import { useI18n } from "../../i18n";
 import { getId } from "../../lib/adminUtils";
 import { getListingThumb } from "../../lib/media";
@@ -21,6 +23,7 @@ function CatalogImport({ token, onImported }) {
   const [busy, setBusy] = React.useState("");
 
   const check = async () => {
+    if (busy || !url.trim()) return;
     try {
       setBusy("preview");
       setError("");
@@ -35,9 +38,12 @@ function CatalogImport({ token, onImported }) {
   };
 
   const run = async () => {
+    if (busy || !url.trim()) return;
+    if (!confirm(t("admin.shell.confirmImport", { url: url.trim() }))) return;
     try {
       setBusy("import");
       setError("");
+      setResult(null);
       const data = await api.adminImportCatalog(token, url.trim(), cat);
       setResult(data);
       setPreview(data);
@@ -52,18 +58,27 @@ function CatalogImport({ token, onImported }) {
   return (
     <div className="rounded-2xl border border-sun-100 bg-sun-50/40 p-4 space-y-3">
       <div>
-        <h3 className="font-bold">{t("admin.listings.importTitle")}</h3>
         <p className="text-sm text-ink-500 mt-1">{t("admin.listings.importHint")}</p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-[1fr_180px_auto_auto] gap-2">
         <input
           value={url}
-          onChange={(e) => setUrl(e.target.value)}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setPreview(null);
+            setResult(null);
+            setError("");
+          }}
+          type="url"
+          aria-label={t("admin.listings.importTitle")}
+          disabled={Boolean(busy)}
           placeholder="https://"
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 bg-white"
         />
         <select
           value={cat}
+          aria-label={t("admin.listings.allCategories")}
+          disabled={Boolean(busy)}
           onChange={(e) => setCat(e.target.value)}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 bg-white"
         >
@@ -91,7 +106,7 @@ function CatalogImport({ token, onImported }) {
         </button>
       </div>
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3 text-sm">
+        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3 text-sm" role="alert">
           {error}
         </div>
       )}
@@ -141,72 +156,51 @@ const STATUS_LABEL_KEYS = {
   archived: "admin.listings.statusArchivedShort",
 };
 
-export default function AdminListingsSection({ token, initialQuery = "" }) {
+const DEFAULT_FILTERS = { q: "", status: "all", cat: "all" };
+
+export default function AdminListingsSection({ token }) {
   const { t } = useI18n();
-  const [items, setItems] = React.useState([]);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const [query, setQuery] = React.useState(initialQuery);
-  const [statusFilter, setStatusFilter] = React.useState("all");
-  const [catFilter, setCatFilter] = React.useState("all");
-  const [page, setPage] = React.useState(1);
+  const { filters, page, setFilter, setPage, reset } = useAdminListParams(DEFAULT_FILTERS);
+  const { q: query, status: requestedStatus, cat: catFilter } = filters;
+  const statusFilter = STATUS_OPTION_KEYS.some(({ value }) => value === requestedStatus) ? requestedStatus : "all";
+  const hasFilters = Object.keys(DEFAULT_FILTERS).some((key) => filters[key] !== DEFAULT_FILTERS[key]);
   const [actionLoadingId, setActionLoadingId] = React.useState("");
+  const [actionError, setActionError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
 
-  const load = React.useCallback(async () => {
+  const request = React.useCallback((signal) => api.adminListings(token, {
+    status: statusFilter,
+    q: query.trim(),
+    cat: catFilter === "all" ? "" : catFilter,
+    limit: PAGE_SIZE + 1,
+    offset: (page - 1) * PAGE_SIZE,
+    signal,
+  }), [token, statusFilter, query, catFilter, page]);
+
+  const { data, error, loading, refreshing, refresh: load } = useAdminData(request, { delay: 250 });
+  const items = data?.slice(0, PAGE_SIZE) || [];
+  const hasNext = data?.length > PAGE_SIZE;
+
+  const changeListing = async (ad, operation) => {
+    if (actionLoadingId || refreshing) return;
+    const id = getId(ad);
+    const deleting = operation === "delete";
+    if (deleting && !confirm(t("admin.shell.confirmDeleteListing", {
+      title: ad.title || t("admin.listings.untitled"),
+      id,
+    }))) return;
+
+    setActionLoadingId(id);
+    setActionError("");
+    setNotice("");
     try {
-      setRefreshing(true);
-      setError("");
+      if (deleting) await api.adminDeleteListing(token, id);
+      else await api.adminSetListingStatus(token, id, "archived");
 
-      const data = await api.adminListings(token, {
-        status: statusFilter,
-        q: query.trim(),
-        cat: catFilter === "all" ? "" : catFilter,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      });
-
-      setItems(Array.isArray(data) ? data : []);
+      setNotice(t("admin.shell.saved"));
+      load();
     } catch (e) {
-      setError(e.message || t("admin.listings.loadError"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, statusFilter, query, catFilter, page]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [query, statusFilter, catFilter]);
-
-  const removeListing = async (id) => {
-    const ok = confirm(t("admin.listings.deleteConfirm"));
-    if (!ok) return;
-
-    try {
-      setActionLoadingId(id);
-      await api.adminDeleteListing(token, id);
-      setItems((prev) => prev.filter((item) => String(getId(item)) !== String(id)));
-    } catch (e) {
-      alert(e.message || t("admin.listings.deleteError"));
-    } finally {
-      setActionLoadingId("");
-    }
-  };
-
-  const archiveListing = async (id) => {
-    try {
-      setActionLoadingId(id);
-      const updated = await api.adminSetListingStatus(token, id, "archived");
-      setItems((prev) =>
-        prev.map((item) => (String(getId(item)) === String(id) ? updated : item))
-      );
-    } catch (e) {
-      alert(e.message || t("admin.listings.archiveError"));
+      setActionError(e.message || t(deleting ? "admin.listings.deleteError" : "admin.listings.archiveError"));
     } finally {
       setActionLoadingId("");
     }
@@ -242,25 +236,32 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
         </button>
       </div>
 
-      <CatalogImport token={token} onImported={load} />
+      <details>
+        <summary className="cursor-pointer font-semibold">{t("admin.listings.importTitle")}</summary>
+        <div className="mt-2"><CatalogImport token={token} onImported={load} /></div>
+      </details>
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+      {(error || actionError) && (
+        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3" role="alert">
+          {actionError || error?.message || t("admin.listings.loadError")}
         </div>
       )}
+
+      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
 
       <div className="rounded-2xl border bg-mist-50 p-3 grid grid-cols-1 md:grid-cols-4 gap-3">
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => setFilter("q", e.target.value)}
+          aria-label={t("admin.listings.searchPlaceholder")}
           placeholder={t("admin.listings.searchPlaceholder")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 md:col-span-2"
         />
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => setFilter("status", e.target.value)}
+          aria-label={t("admin.users.allStatuses")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
         >
           {STATUS_OPTION_KEYS.map((option) => (
@@ -272,7 +273,8 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
 
         <select
           value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
+          onChange={(e) => setFilter("cat", e.target.value)}
+          aria-label={t("admin.listings.allCategories")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
         >
           <option value="all">{t("admin.listings.allCategories")}</option>
@@ -284,13 +286,16 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
         </select>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-sm text-ink-500">
-        <div>{t("admin.listings.shown", { count: items.length })}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-500">
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status">{refreshing ? t("admin.users.refreshing") : t("admin.listings.shown", { count: items.length })}</span>
+          {hasFilters && <button className="admin-button" type="button" onClick={reset}>{t("admin.shell.resetFilters")}</button>}
+        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1 || refreshing}
+            onClick={() => setPage(page - 1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
           >
             <ChevronLeft size={16} />
@@ -299,8 +304,8 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
           <span>{page}</span>
           <button
             type="button"
-            disabled={items.length < PAGE_SIZE}
-            onClick={() => setPage((p) => p + 1)}
+            disabled={!hasNext || refreshing}
+            onClick={() => setPage(page + 1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
           >
             {t("admin.users.next")}
@@ -309,7 +314,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {items.length === 0 ? !refreshing && !error && (
         <div className="rounded-2xl border bg-mist-50 p-8 text-center text-ink-500">
           {t("admin.listings.notFound")}
         </div>
@@ -317,7 +322,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
         <div className="space-y-3">
           {items.map((ad) => {
             const id = getId(ad);
-            const busy = actionLoadingId === id;
+            const busy = Boolean(actionLoadingId) || refreshing;
 
             return (
               <article
@@ -326,6 +331,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
               >
                 <img
                   src={getListingThumb(ad)}
+                  loading="lazy"
                   alt={ad.title || t("admin.listings.untitledAlt")}
                   className="w-full md:w-28 h-24 rounded-xl object-cover bg-mist-100"
                 />
@@ -357,7 +363,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
                   </div>
                 </div>
 
-                <div className="flex md:flex-col gap-2 md:min-w-36">
+                <div className="flex flex-wrap md:flex-col gap-2 md:min-w-36">
                   <Link
                     to={`/ad/${id}`}
                     className="inline-flex justify-center px-3 py-2 rounded-lg border hover:bg-mist-50 text-sm"
@@ -369,7 +375,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => archiveListing(id)}
+                      onClick={() => changeListing(ad, "archive")}
                       className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border hover:bg-mist-50 text-sm disabled:opacity-60"
                     >
                       <Archive size={16} />
@@ -380,7 +386,7 @@ export default function AdminListingsSection({ token, initialQuery = "" }) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => removeListing(id)}
+                    onClick={() => changeListing(ad, "delete")}
                     className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border text-red-700 hover:bg-red-50 text-sm disabled:opacity-60"
                   >
                     <Trash2 size={16} />

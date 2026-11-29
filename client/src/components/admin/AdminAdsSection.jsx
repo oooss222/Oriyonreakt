@@ -9,6 +9,10 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
+import { useAdminListParams } from "../../lib/useAdminListParams";
+import AdminSheetDialog from "./AdminSheetDialog";
+import AdminPagination from "./AdminPagination";
 import AdminAdPlacements from "./AdminAdPlacements";
 import { getId } from "../../lib/adminUtils";
 import {
@@ -20,6 +24,9 @@ import {
 import { formatAdCtr } from "../../lib/adFeed";
 import { HOME_CATEGORIES } from "../../data/categories";
 import { useI18n } from "../../i18n";
+
+const PAGE_SIZE = 24;
+const DEFAULT_FILTERS = { q: "" };
 
 const EMPTY_FORM = {
   title: "",
@@ -70,45 +77,39 @@ function fromLocalInput(value) {
 
 export default function AdminAdsSection({ token }) {
   const { t } = useI18n();
-  const [items, setItems] = React.useState([]);
-  const [stats, setStats] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
+  const { filters, page, setFilter, setPage } = useAdminListParams(DEFAULT_FILTERS);
+  const { q: query } = filters;
   const [saving, setSaving] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
   const [editorOpen, setEditorOpen] = React.useState(false);
   const [editingId, setEditingId] = React.useState("");
   const [form, setForm] = React.useState(EMPTY_FORM);
+  const [showPlacements, setShowPlacements] = React.useState(false);
 
-  const load = React.useCallback(async () => {
-    try {
-      setError("");
+  const request = React.useCallback((signal) => api.adminAds(token, {
+    q: query.trim(), limit: PAGE_SIZE + 1, offset: (page - 1) * PAGE_SIZE, signal,
+  }), [token, query, page]);
+  const { data, refreshing, error: listError, refresh } = useAdminData(request, { delay: 250 });
+  const items = data?.slice(0, PAGE_SIZE) || [];
+  const requestStats = React.useCallback((signal) => api.adminAdStats(token, signal), [token]);
+  const { data: stats, error: statsError, refresh: refreshStats } = useAdminData(requestStats);
 
-      const [list, summary] = await Promise.all([
-        api.adminAds(token),
-        api.adminAdStats(token),
-      ]);
-
-      setItems(Array.isArray(list) ? list : []);
-      setStats(summary || null);
-    } catch (e) {
-      setError(e.message || t("admin.ads.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  const load = () => {
+    refresh();
+    refreshStats();
+  };
 
   const openCreate = () => {
+    setError("");
     setEditingId("");
     setForm(EMPTY_FORM);
     setEditorOpen(true);
   };
 
   const openEdit = (item) => {
+    setError("");
     setEditingId(getId(item));
     setForm({
       title: item.title || "",
@@ -135,6 +136,7 @@ export default function AdminAdsSection({ token }) {
 
   const closeEditor = () => {
     setEditorOpen(false);
+    setError("");
     setEditingId("");
     setForm(EMPTY_FORM);
   };
@@ -169,6 +171,7 @@ export default function AdminAdsSection({ token }) {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (saving || uploading) return;
 
     try {
       setSaving(true);
@@ -204,6 +207,10 @@ export default function AdminAdsSection({ token }) {
         endsAt: fromLocalInput(form.endsAt),
       };
 
+      if (payload.startsAt && payload.endsAt && payload.startsAt > payload.endsAt) {
+        throw new Error(t("admin.shell.invalidDateRange"));
+      }
+
       if (!payload.title) {
         throw new Error(t("admin.ads.titleRequired"));
       }
@@ -215,7 +222,8 @@ export default function AdminAdsSection({ token }) {
       }
 
       closeEditor();
-      await load();
+      setNotice(t("admin.shell.saved"));
+      load();
     } catch (e) {
       setError(e.message || t("admin.ads.saveError"));
     } finally {
@@ -223,28 +231,25 @@ export default function AdminAdsSection({ token }) {
     }
   };
 
-  const removeItem = async (id) => {
-    const ok = confirm(t("admin.ads.deleteConfirm"));
+  const changeCampaign = async (item, deleting) => {
+    if (saving || refreshing) return;
+    const id = getId(item);
+    if (deleting && !confirm(t("admin.shell.confirmDeleteCampaign", { title: item.title, id }))) return;
 
-    if (!ok) return;
-
+    setSaving(true);
+    setNotice("");
+    setError("");
     try {
-      setError("");
-      await api.adminDeleteAd(token, id);
-      setItems((prev) => prev.filter((item) => String(getId(item)) !== String(id)));
-      await load();
+      if (deleting) await api.adminDeleteAd(token, id);
+      else await api.adminSetAdStatus(token, id, item.active ? "paused" : "active");
+      setNotice(t("admin.shell.saved"));
+      load();
     } catch (e) {
-      setError(e.message || t("admin.ads.deleteError"));
+      setError(e.message || t(deleting ? "admin.ads.deleteError" : "admin.ads.saveError"));
+    } finally {
+      setSaving(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="admin-panel p-6 text-sm text-ink-500">
-        {t("admin.ads.loading")}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-5">
@@ -266,7 +271,12 @@ export default function AdminAdsSection({ token }) {
           </button>
         </div>
 
-        <AdminAdPlacements token={token} />
+        <details className="mt-4" onToggle={(event) => {
+          if (event.currentTarget.open) setShowPlacements(true);
+        }}>
+          <summary className="cursor-pointer font-medium">{t("admin.shell.adPlacements")}</summary>
+          {showPlacements && <AdminAdPlacements token={token} />}
+        </details>
 
         {stats && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5">
@@ -302,13 +312,23 @@ export default function AdminAdsSection({ token }) {
         )}
       </div>
 
-      {error && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+      {((error && !editorOpen) || listError || statsError) && (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p>{(!editorOpen && error) || listError?.message || statsError?.message || t("admin.ads.loadError")}</p>
+          {(listError || statsError) && <button type="button" className="admin-button mt-2" onClick={load}>{t("admin.shell.retry")}</button>}
         </div>
       )}
+      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
 
       <div className="admin-panel overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input className="input" value={query} aria-label={t("admin.shell.searchCampaigns")}
+              placeholder={t("admin.shell.searchCampaigns")} onChange={(event) => setFilter("q", event.target.value)} />
+            {query && <button type="button" className="admin-button" onClick={() => setFilter("q", "")}>{t("admin.shell.resetFilters")}</button>}
+          </div>
+          <AdminPagination page={page} setPage={setPage} hasNext={data?.length > PAGE_SIZE} busy={refreshing} />
+        </div>
         <div className="admin-table-wrap border-0 rounded-none">
           <table className="admin-table">
             <thead>
@@ -325,7 +345,7 @@ export default function AdminAdsSection({ token }) {
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-ink-500">
-                    {t("admin.ads.empty")}
+                    {!listError && t(refreshing ? "admin.ads.loading" : "admin.ads.empty")}
                   </td>
                 </tr>
               ) : (
@@ -371,16 +391,10 @@ export default function AdminAdsSection({ token }) {
                         <button
                           type="button"
                           className="rounded-xl border px-2 py-1 text-xs font-semibold"
-                          onClick={async () => {
-                            await api.adminSetAdStatus(
-                              token,
-                              getId(item),
-                              item.active ? "paused" : "active"
-                            );
-                            await load();
-                          }}
+                          disabled={saving || refreshing}
+                          onClick={() => changeCampaign(item, false)}
                         >
-                          {item.active ? "Пауза" : "Включить"}
+                          {t(item.active ? "admin.shell.pauseCampaign" : "admin.shell.resumeCampaign")}
                         </button>
                         <button
                           type="button"
@@ -393,7 +407,8 @@ export default function AdminAdsSection({ token }) {
                         <button
                           type="button"
                           className="p-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50"
-                          onClick={() => removeItem(getId(item))}
+                          disabled={saving || refreshing}
+                          onClick={() => changeCampaign(item, true)}
                           aria-label={t("a11y.delete")}
                         >
                           <Trash2 size={16} />
@@ -409,21 +424,9 @@ export default function AdminAdsSection({ token }) {
       </div>
 
       {editorOpen && (
-        <>
-          <button
-            type="button"
-            className="sheet-backdrop sheet-backdrop--top"
-            aria-label={t("common.close")}
-            onClick={closeEditor}
-          />
-
-          <form
-            onSubmit={submit}
-            className="sheet sheet--top sheet--dialog sheet--dialog-lg"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="admin-ads-modal-title"
-          >
+        <AdminSheetDialog labelId="admin-ads-modal-title" large
+          onClose={() => { if (!saving && !uploading) closeEditor(); }}>
+          <form onSubmit={submit} className="flex min-h-0 flex-col">
             <div className="sheet__handle sm:hidden" aria-hidden="true" />
 
             <div className="sheet__header">
@@ -435,12 +438,14 @@ export default function AdminAdsSection({ token }) {
                 className="btn-ghost p-2"
                 aria-label={t("common.close")}
                 onClick={closeEditor}
+                disabled={saving || uploading}
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="sheet__body space-y-4 pb-3">
+              {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <label className="field">
                 <span className="field__label">{t("admin.ads.form.title")}</span>
@@ -664,15 +669,15 @@ export default function AdminAdsSection({ token }) {
             </div>
 
             <div className="sheet__footer sm:justify-end">
-              <button type="button" className="btn btn-secondary rounded-xl" onClick={closeEditor}>
+              <button type="button" className="btn btn-secondary rounded-xl" onClick={closeEditor} disabled={saving || uploading}>
                 {t("common.cancel")}
               </button>
-              <button type="submit" className="btn btn-primary rounded-xl" disabled={saving}>
+              <button type="submit" className="btn btn-primary rounded-xl" disabled={saving || uploading}>
                 {saving ? t("admin.ads.form.saving") : editingId ? t("common.save") : t("admin.ads.form.create")}
               </button>
             </div>
           </form>
-        </>
+        </AdminSheetDialog>
       )}
     </div>
   );

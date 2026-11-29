@@ -1,27 +1,15 @@
 import React from "react";
 import { AlertTriangle, Clock3, Flag, Layers3 } from "lucide-react";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
+import { subscribeModerationQueue } from "../../lib/moderationSocket";
 import { useI18n } from "../../i18n";
 
 export default function ModerationStatsPanel({ token }) {
   const { t } = useI18n();
-  const [stats, setStats] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
-
-  const load = React.useCallback(async () => {
-    try {
-      const data = await api.moderationStats(token);
-      setStats(data || null);
-    } catch {
-      setStats(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  const request = React.useCallback((signal) => api.moderationStats(token, signal), [token]);
+  const { data: stats, loading, error, refresh } = useAdminData(request, { delay: 250 });
+  React.useEffect(() => subscribeModerationQueue(refresh), [refresh]);
 
   if (loading) {
     return (
@@ -31,6 +19,14 @@ export default function ModerationStatsPanel({ token }) {
     );
   }
 
+  if (error) {
+    return (
+      <div className="admin-panel p-4" role="alert">
+        <p className="text-sm text-red-700">{error.message || t("admin.page.statsError")}</p>
+        <button type="button" className="admin-button mt-2" onClick={refresh}>{t("admin.shell.retry")}</button>
+      </div>
+    );
+  }
   if (!stats) return null;
 
   return (

@@ -168,7 +168,7 @@ export const ACTION_CAPABILITIES = [
   { id: "reports.review", roles: ["moderator", "admin", "super_admin"] },
   { id: "ads.manage", roles: ["admin", "super_admin"] },
   { id: "wallet.view", roles: ["super_admin", "accountant"] },
-  { id: "wallet.adjust", roles: ["super_admin", "accountant"] },
+  { id: "wallet.adjust", roles: ["super_admin"] },
   { id: "settings.edit", roles: ["super_admin"] },
   { id: "audit.view", roles: ["admin", "super_admin"] },
 ];

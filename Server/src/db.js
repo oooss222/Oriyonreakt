@@ -185,6 +185,32 @@ async function query(text, params = []) {
   }
 }
 
+async function withTransaction(work) {
+  const client = await pool.connect();
+  let releaseError;
+
+  try {
+    if (isRlsEnabled()) await applyRlsContext(client, getRlsContext());
+    await client.query("BEGIN");
+    const result = await work((text, params = []) => {
+      validateQueryArgs(text, params);
+      return client.query(text, params);
+    });
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    client._rlsContextKey = null;
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      releaseError = rollbackError;
+    }
+    throw error;
+  } finally {
+    client.release(releaseError);
+  }
+}
+
 async function initDb() {
   const schemaSql = `
     CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -1488,6 +1514,7 @@ function mapMessage(row) {
 module.exports = {
   pool,
   query,
+  withTransaction,
   initDb,
   runWithRlsContext,
   mapUser,

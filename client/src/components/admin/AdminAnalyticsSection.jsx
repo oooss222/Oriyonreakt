@@ -1,6 +1,7 @@
 import React from "react";
 import { BarChart3 } from "lucide-react";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
 import { CAT_LABELS } from "../../data/categories";
 import { useI18n } from "../../i18n";
 
@@ -41,32 +42,8 @@ function BarChart({ items, labelKey, valueKey, emptyLabel }) {
 export default function AdminAnalyticsSection({ token }) {
   const { t } = useI18n();
   const [days, setDays] = React.useState(30);
-  const [data, setData] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
-
-  React.useEffect(() => {
-    let alive = true;
-
-    setLoading(true);
-    setError("");
-
-    api
-      .adminAnalytics(token, days)
-      .then((result) => {
-        if (alive) setData(result);
-      })
-      .catch((e) => {
-        if (alive) setError(e.message || t("admin.analytics.loadError"));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, [token, days]);
+  const request = React.useCallback((signal) => api.adminAnalytics(token, days, signal), [token, days]);
+  const { data, refreshing: loading, error, refresh } = useAdminData(request);
 
   const categoryItems = React.useMemo(() => {
     return (data?.listingsByCategory || []).map((item) => ({
@@ -88,8 +65,9 @@ export default function AdminAnalyticsSection({ token }) {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4">
-        {error}
+      <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4" role="alert">
+        <p>{error.message || t("admin.analytics.loadError")}</p>
+        <button type="button" className="admin-button mt-3" onClick={refresh}>{t("admin.shell.retry")}</button>
       </div>
     );
   }

@@ -13,7 +13,7 @@ if (!HAS_DB) {
 process.env.JWT_SECRET =
   process.env.JWT_SECRET || "test-secret-that-is-long-enough-for-checks";
 
-const { initDb, query, pool } = require("../src/db");
+const { initDb, query, pool, withTransaction } = require("../src/db");
 const {
   runWithRlsContext,
   SYSTEM_CONTEXT,
@@ -274,4 +274,83 @@ test("a signed-in user cannot attribute events to someone else", async () => {
       ),
     /row-level security/i
   );
+});
+
+test("admin user pagination returns numeric metadata and stable pages", async () => {
+  const User = require("../src/models/User");
+  const options = { q: suffix, limit: 1, sort: "created_desc" };
+  const pages = await runWithRlsContext(SYSTEM_CONTEXT, () => Promise.all([
+    User.findPaginated(options),
+    User.findPaginated({ ...options, offset: 1 }),
+  ]));
+
+  assert.equal(pages[0].total, 2);
+  assert.equal(pages[0].limit, 1);
+  assert.equal(pages[0].totalPages, 2);
+  assert.equal(pages[1].page, 2);
+  assert.equal(pages[1].offset, 1);
+  assert.notEqual(pages[0].items[0].id, pages[1].items[0].id);
+});
+
+test("moderation search finds a listing by ID and only the first decision wins", async () => {
+  await runWithRlsContext(SYSTEM_CONTEXT, async () => {
+    const result = await query(
+      "INSERT INTO listings (title, cat, owner) VALUES ($1, 'phones', $2) RETURNING id",
+      [`Queue item ${suffix}`, state.alice]
+    );
+    const { id } = result.rows[0];
+    const matches = await Listing.findForModeration({ search: id, limit: 1 });
+    assert.deepEqual(matches.map((item) => item.id), [id]);
+    const adminMatches = await Listing.findForAdmin({ search: id, limit: 1 });
+    assert.deepEqual(adminMatches.map((item) => item.id), [id]);
+
+    const decisions = await Promise.all([
+      Listing.approve(id, state.bob, { pendingOnly: true }),
+      Listing.reject(id, state.bob, "Test conflicting decision", { pendingOnly: true }),
+    ]);
+    assert.equal(decisions.filter(Boolean).length, 1);
+    assert.equal((await Listing.findById(id)).status, decisions.find(Boolean).status);
+  });
+});
+
+test("blocking a reported seller also resolves the selected pending report", async () => {
+  const Report = require("../src/models/Report");
+  await runWithRlsContext(SYSTEM_CONTEXT, async () => {
+    const listing = await query(
+      "INSERT INTO listings (title, cat, owner) VALUES ($1, 'phones', $2) RETURNING id",
+      [`Reported item ${suffix}`, state.alice]
+    );
+    const report = await query(
+      "INSERT INTO listing_reports (listing_id, reporter_id, reason) VALUES ($1, $2, 'spam') RETURNING id",
+      [listing.rows[0].id, state.bob]
+    );
+    const { id: reportId } = report.rows[0];
+    const args = { reportId, reviewerId: state.bob, ownerId: state.alice };
+
+    assert.equal(await Report.blockOwnerFromPending({ ...args, ownerRole: "admin" }), null);
+    assert.equal((await Report.findById(reportId)).status, "pending");
+
+    const user = await Report.blockOwnerFromPending({ ...args, ownerRole: "user" });
+    assert.equal(user.isBlocked, true);
+    assert.equal(user.trustLevel, "blocked");
+    assert.equal((await Report.findById(reportId)).status, "reviewed");
+    assert.equal(await Report.blockOwnerFromPending({ ...args, ownerRole: "user" }), null);
+  });
+});
+
+test("database transaction rolls back writes after a later step fails", async () => {
+  await runWithRlsContext(SYSTEM_CONTEXT, async () => {
+    await assert.rejects(
+      withTransaction(async (transactionQuery) => {
+        await transactionQuery(
+          "INSERT INTO listings (title, cat, owner) VALUES ($1, 'phones', $2)",
+          [`Rolled back ${suffix}`, state.alice]
+        );
+        throw new Error("later import step failed");
+      }),
+      /later import step failed/
+    );
+    const result = await query("SELECT id FROM listings WHERE title = $1", [`Rolled back ${suffix}`]);
+    assert.equal(result.rowCount, 0);
+  });
 });

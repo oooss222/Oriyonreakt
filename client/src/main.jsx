@@ -164,6 +164,7 @@ const router = createBrowserRouter([
         element: <Admin />,
         handle: {
           layout: {
+            ownMain: true,
             showFooter: false,
             showMobileNav: false,
             showCompareBar: false,

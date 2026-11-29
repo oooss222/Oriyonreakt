@@ -4,9 +4,10 @@ import {
   ScrollText,
   CreditCard,
   Crown,
-  ChevronLeft,
-  ChevronRight,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import AdminPagination from "./AdminPagination";
+import { useAdminData } from "../../lib/useAdminData";
 import { api } from "../../lib/api";
 import { getAuditActionLabels, getWalletTypeLabels } from "../../lib/adminUtils";
 import { useI18n } from "../../i18n";
@@ -24,17 +25,59 @@ function formatAuditDetails(item) {
   return parts.join(" · ") || "—";
 }
 
-function PeriodFilters({ from, to, onFrom, onTo, onApply, loading }) {
+function useFinancePeriod(prefix) {
+  const [params, setParams] = useSearchParams();
+  const fromKey = `${prefix}From`;
+  const toKey = `${prefix}To`;
+  const pageKey = `${prefix}Page`;
+  const from = params.get(fromKey) || "";
+  const to = params.get(toKey) || "";
+  const pageValue = Number(params.get(pageKey));
+  const page = Number.isSafeInteger(pageValue) && pageValue > 1 ? pageValue : 1;
+
+  const apply = (nextFrom, nextTo) => {
+    const next = new URLSearchParams(params);
+    if (nextFrom) next.set(fromKey, nextFrom);
+    else next.delete(fromKey);
+    if (nextTo) next.set(toKey, nextTo);
+    else next.delete(toKey);
+    next.delete(pageKey);
+    setParams(next, { preventScrollReset: true });
+  };
+
+  const setPage = (value) => {
+    const next = new URLSearchParams(params);
+    if (value > 1) next.set(pageKey, value);
+    else next.delete(pageKey);
+    setParams(next, { preventScrollReset: true });
+  };
+
+  return { from, to, page, apply, setPage };
+}
+
+function PeriodFilters({ appliedFrom, appliedTo, onApply, loading }) {
   const { t } = useI18n();
+  const [from, setFrom] = React.useState(appliedFrom);
+  const [to, setTo] = React.useState(appliedTo);
+  const invalidPeriod = Boolean(from && to && from > to);
+
+  React.useEffect(() => {
+    setFrom(appliedFrom);
+    setTo(appliedTo);
+  }, [appliedFrom, appliedTo]);
 
   return (
-    <div className="rounded-2xl border bg-mist-50 p-3 grid grid-cols-1 md:grid-cols-4 gap-3">
+    <form className="rounded-2xl border bg-mist-50 p-3 grid grid-cols-1 md:grid-cols-4 gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!invalidPeriod && !loading) onApply(from, to);
+      }}>
       <label className="text-sm">
         <span className="text-ink-500 block mb-1">{t("admin.finance.period.from")}</span>
         <input
           type="date"
           value={from}
-          onChange={(e) => onFrom(e.target.value)}
+          onChange={(e) => setFrom(e.target.value)}
           className="h-11 w-full rounded-xl border px-3 bg-white"
         />
       </label>
@@ -43,48 +86,37 @@ function PeriodFilters({ from, to, onFrom, onTo, onApply, loading }) {
         <input
           type="date"
           value={to}
-          onChange={(e) => onTo(e.target.value)}
+          onChange={(e) => setTo(e.target.value)}
           className="h-11 w-full rounded-xl border px-3 bg-white"
         />
       </label>
       <div className="md:col-span-2 flex items-end">
         <button
-          type="button"
-          disabled={loading}
-          onClick={onApply}
+          type="submit"
+          disabled={loading || invalidPeriod}
           className="h-11 px-4 rounded-xl bg-ink-900 text-white hover:bg-ink-800 disabled:opacity-60"
         >
           {loading ? t("admin.finance.period.calculating") : t("admin.finance.period.buildReport")}
         </button>
       </div>
-    </div>
+      {invalidPeriod && <p className="text-sm text-red-700 md:col-span-4" role="alert">{t("admin.shell.invalidDateRange")}</p>}
+    </form>
   );
 }
 
 export function FinanceReportsTab({ token }) {
   const { t } = useI18n();
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [report, setReport] = React.useState(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState("");
+  const { from, to, apply } = useFinancePeriod("report");
+  const invalidPeriod = Boolean(from && to && from > to);
+  const request = React.useCallback((signal) => api.adminFinanceReports(token, {
+    from, to, signal,
+  }), [token, from, to]);
+  const { data: report, refreshing: loading, error, refresh } = useAdminData(request, { enabled: !invalidPeriod });
 
-  const load = React.useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const data = await api.adminFinanceReports(token, { from, to });
-      setReport(data);
-    } catch (e) {
-      setError(e.message || t("admin.finance.reports.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  const applyPeriod = (nextFrom, nextTo) => {
+    if (nextFrom === from && nextTo === to) refresh();
+    else apply(nextFrom, nextTo);
+  };
 
   return (
     <div className="admin-panel p-4 space-y-4">
@@ -98,18 +130,11 @@ export function FinanceReportsTab({ token }) {
         </p>
       </div>
 
-      <PeriodFilters
-        from={from}
-        to={to}
-        onFrom={setFrom}
-        onTo={setTo}
-        onApply={load}
-        loading={loading}
-      />
+      <PeriodFilters appliedFrom={from} appliedTo={to} onApply={applyPeriod} loading={loading} />
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+          {error.message || t("admin.finance.reports.loadError")}
         </div>
       )}
 
@@ -177,40 +202,19 @@ export function FinanceReportsTab({ token }) {
 
 export function FinanceAuditTab({ token }) {
   const { t } = useI18n();
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [items, setItems] = React.useState([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
-  const [page, setPage] = React.useState(1);
+  const { from, to, apply, page, setPage } = useFinancePeriod("log");
+  const invalidPeriod = Boolean(from && to && from > to);
+  const pageSize = 50;
+  const request = React.useCallback((signal) => api.adminFinanceAudit(token, {
+    from, to, limit: pageSize + 1, offset: (page - 1) * pageSize, signal,
+  }), [token, from, to, page]);
+  const { data, refreshing: loading, error, refresh } = useAdminData(request, { enabled: !invalidPeriod });
+  const items = data?.slice(0, pageSize) || [];
 
-  const PAGE_SIZE = 50;
-
-  const load = React.useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const data = await api.adminFinanceAudit(token, {
-        from,
-        to,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      });
-      setItems(Array.isArray(data) ? data : []);
-    } catch (e) {
-      setError(e.message || t("admin.finance.auditTab.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to, page]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [from, to]);
+  const applyPeriod = (nextFrom, nextTo) => {
+    if (nextFrom === from && nextTo === to) refresh();
+    else apply(nextFrom, nextTo);
+  };
 
   return (
     <div className="admin-panel p-4 space-y-4">
@@ -224,46 +228,19 @@ export function FinanceAuditTab({ token }) {
         </p>
       </div>
 
-      <PeriodFilters
-        from={from}
-        to={to}
-        onFrom={setFrom}
-        onTo={setTo}
-        onApply={load}
-        loading={loading}
-      />
+      <PeriodFilters appliedFrom={from} appliedTo={to} onApply={applyPeriod} loading={loading} />
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+          {error.message || t("admin.finance.auditTab.loadError")}
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2 text-sm text-ink-500">
-        <button
-          type="button"
-          disabled={page <= 1 || loading}
-          onClick={() => setPage((p) => Math.max(1, p - 1))}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
-        >
-          <ChevronLeft size={16} />
-          {t("admin.pagination.back")}
-        </button>
-        <span>{page}</span>
-        <button
-          type="button"
-          disabled={items.length < PAGE_SIZE || loading}
-          onClick={() => setPage((p) => p + 1)}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
-        >
-          {t("admin.pagination.next")}
-          <ChevronRight size={16} />
-        </button>
-      </div>
+      <AdminPagination page={page} setPage={setPage} hasNext={data?.length > pageSize} busy={loading || invalidPeriod} />
 
       {loading ? (
         <div className="animate-pulse h-32 rounded-xl bg-mist-100" />
-      ) : items.length === 0 ? (
+      ) : items.length === 0 ? !error && !invalidPeriod && (
         <div className="rounded-2xl border bg-mist-50 p-8 text-center text-ink-500">
           {t("admin.finance.auditTab.empty")}
         </div>
@@ -327,6 +304,7 @@ export function FinanceAlifOrdersTab({ token }) {
   }, [load]);
 
   const syncOrder = async (orderId) => {
+    if (syncingId) return;
     try {
       setSyncingId(orderId);
       await api.adminSyncAlifOrder(token, orderId);
@@ -410,7 +388,7 @@ export function FinanceAlifOrdersTab({ token }) {
                         <button
                           type="button"
                           className="text-sun-700 hover:underline"
-                          disabled={syncingId === order.orderId}
+                          disabled={Boolean(syncingId)}
                           onClick={() => syncOrder(order.orderId)}
                         >
                           {syncingId === order.orderId ? "..." : "Sync"}
@@ -529,28 +507,17 @@ export function FinancePaymentsTab({ token }) {
 
 export function FinancePromotionsTab({ token }) {
   const { t } = useI18n();
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [data, setData] = React.useState(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState("");
+  const { from, to, apply } = useFinancePeriod("vip");
+  const invalidPeriod = Boolean(from && to && from > to);
+  const request = React.useCallback((signal) => api.adminFinancePromotions(token, {
+    from, to, signal,
+  }), [token, from, to]);
+  const { data, refreshing: loading, error, refresh } = useAdminData(request, { enabled: !invalidPeriod });
 
-  const load = React.useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-      const result = await api.adminFinancePromotions(token, { from, to });
-      setData(result);
-    } catch (e) {
-      setError(e.message || t("admin.finance.promotions.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  const applyPeriod = (nextFrom, nextTo) => {
+    if (nextFrom === from && nextTo === to) refresh();
+    else apply(nextFrom, nextTo);
+  };
 
   return (
     <div className="admin-panel p-4 space-y-4">
@@ -564,18 +531,11 @@ export function FinancePromotionsTab({ token }) {
         </p>
       </div>
 
-      <PeriodFilters
-        from={from}
-        to={to}
-        onFrom={setFrom}
-        onTo={setTo}
-        onApply={load}
-        loading={loading}
-      />
+      <PeriodFilters appliedFrom={from} appliedTo={to} onApply={applyPeriod} loading={loading} />
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+          {error.message || t("admin.finance.promotions.loadError")}
         </div>
       )}
 

@@ -1,5 +1,5 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Wallet,
   ArrowDownLeft,
@@ -9,6 +9,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { useAdminData } from "../../lib/useAdminData";
+import { useAdminListParams } from "../../lib/useAdminListParams";
 import { getWalletTypeLabels } from "../../lib/adminUtils";
 import { useI18n } from "../../i18n";
 import AdminFinanceUsersSection from "./AdminFinanceUsersSection";
@@ -22,16 +24,7 @@ import {
 
 const PAGE_SIZE = 25;
 
-function useDebouncedValue(value, delay = 350) {
-  const [debounced, setDebounced] = React.useState(value);
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-
-  return debounced;
-}
+const TRANSACTION_FILTERS = { txQuery: "", txType: "all", txFrom: "", txTo: "" };
 
 function SummaryCards({ summary, t }) {
   if (!summary) return null;
@@ -128,20 +121,9 @@ function SummaryCards({ summary, t }) {
 
 function TransactionsTable({ token }) {
   const { t } = useI18n();
-  const [items, setItems] = React.useState([]);
-  const [total, setTotal] = React.useState(0);
-  const [totalPages, setTotalPages] = React.useState(1);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState("");
-
-  const [typeFilter, setTypeFilter] = React.useState("all");
-  const [query, setQuery] = React.useState("");
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [page, setPage] = React.useState(1);
-
-  const debouncedQuery = useDebouncedValue(query);
+  const { filters, page, setFilter, setPage, reset } = useAdminListParams(TRANSACTION_FILTERS, "txPage");
+  const { txType: typeFilter, txQuery: query, txFrom: from, txTo: to } = filters;
+  const invalidPeriod = Boolean(from && to && from > to);
 
   const TX_TYPES = [
     { value: "all", label: t("admin.finance.tx.typeAll") },
@@ -151,38 +133,13 @@ function TransactionsTable({ token }) {
     { value: "manual_adjustment", label: t("admin.finance.tx.typeAdjustment") },
   ];
 
-  const load = React.useCallback(async () => {
-    try {
-      setRefreshing(true);
-      setError("");
-
-      const data = await api.adminFinanceTransactions(token, {
-        type: typeFilter,
-        q: debouncedQuery,
-        from,
-        to,
-        page,
-        limit: PAGE_SIZE,
-      });
-
-      setItems(Array.isArray(data.items) ? data.items : []);
-      setTotal(Number(data.total || 0));
-      setTotalPages(Math.max(1, Number(data.totalPages || 1)));
-    } catch (e) {
-      setError(e.message || t("admin.finance.tx.loadError"));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, typeFilter, debouncedQuery, from, to, page]);
-
-  React.useEffect(() => {
-    load();
-  }, [load]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [typeFilter, debouncedQuery, from, to]);
+  const request = React.useCallback((signal) => api.adminFinanceTransactions(token, {
+    type: typeFilter, q: query.trim(), from, to, page, limit: PAGE_SIZE, signal,
+  }), [token, typeFilter, query, from, to, page]);
+  const { data, loading, refreshing, error, refresh } = useAdminData(request, { delay: 250, enabled: !invalidPeriod });
+  const items = data?.items || [];
+  const total = data?.total || 0;
+  const totalPages = Math.max(1, data?.totalPages || 1);
 
   if (loading) {
     return <div className="admin-panel p-6 animate-pulse h-48" />;
@@ -190,23 +147,27 @@ function TransactionsTable({ token }) {
 
   return (
     <div className="admin-panel p-4 space-y-4">
+      {invalidPeriod && <p className="text-sm text-red-700" role="alert">{t("admin.shell.invalidDateRange")}</p>}
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
-          {error}
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-3">
+          <p>{error.message || t("admin.finance.tx.loadError")}</p>
+          <button type="button" className="admin-button mt-2" onClick={refresh}>{t("admin.shell.retry")}</button>
         </div>
       )}
 
       <div className="rounded-2xl border bg-mist-50 p-3 grid grid-cols-1 md:grid-cols-5 gap-3">
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => setFilter("txQuery", e.target.value, true)}
+          aria-label={t("admin.finance.tx.searchPlaceholder")}
           placeholder={t("admin.finance.tx.searchPlaceholder")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40 md:col-span-2"
         />
 
         <select
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
+          onChange={(e) => setFilter("txType", e.target.value)}
+          aria-label={t("admin.finance.tx.typeAll")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
         >
           {TX_TYPES.map((option) => (
@@ -219,28 +180,32 @@ function TransactionsTable({ token }) {
         <input
           type="date"
           value={from}
-          onChange={(e) => setFrom(e.target.value)}
+          onChange={(e) => setFilter("txFrom", e.target.value)}
+          aria-label={t("admin.finance.period.from")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
         />
 
         <input
           type="date"
           value={to}
-          onChange={(e) => setTo(e.target.value)}
+          onChange={(e) => setFilter("txTo", e.target.value)}
+          aria-label={t("admin.finance.period.to")}
           className="h-11 rounded-xl border px-3 outline-none focus:ring-2 focus:ring-sun/40"
         />
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm text-ink-500">
-        <div>
-          {t("admin.pagination.shownOf", { shown: items.length, total })}
-          {query !== debouncedQuery ? t("admin.pagination.searchingSuffix") : ""}
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status">{refreshing ? t("admin.common.refreshing") : t("admin.pagination.shownOf", { shown: items.length, total })}</span>
+          {(query || from || to || typeFilter !== "all") && (
+            <button type="button" className="admin-button" onClick={reset}>{t("admin.shell.resetFilters")}</button>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={page <= 1 || refreshing}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            onClick={() => setPage(page - 1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
           >
             <ChevronLeft size={16} />
@@ -252,7 +217,7 @@ function TransactionsTable({ token }) {
           <button
             type="button"
             disabled={page >= totalPages || refreshing}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            onClick={() => setPage(page + 1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border disabled:opacity-40"
           >
             {t("admin.pagination.next")}
@@ -261,7 +226,7 @@ function TransactionsTable({ token }) {
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {items.length === 0 ? !invalidPeriod && !error && !refreshing && (
         <div className="rounded-2xl border bg-mist-50 p-8 text-center text-ink-500">
           {t("admin.finance.tx.empty")}
         </div>
@@ -316,10 +281,7 @@ function TransactionsTable({ token }) {
 export default function AdminFinancePanel({ token, currentUser, isSuperAdmin }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [tab, setTab] = React.useState("overview");
-  const [summary, setSummary] = React.useState(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
+  const [params, setParams] = useSearchParams();
 
   const TABS = [
     { id: "overview", label: t("admin.finance.tabs.overview") },
@@ -332,28 +294,16 @@ export default function AdminFinancePanel({ token, currentUser, isSuperAdmin }) 
     { id: "promotions", label: "VIP/TOP" },
   ];
 
-  React.useEffect(() => {
-    let alive = true;
-
-    setLoading(true);
-    setError("");
-
-    api
-      .adminFinanceSummary(token)
-      .then((data) => {
-        if (alive) setSummary(data);
-      })
-      .catch((e) => {
-        if (alive) setError(e.message || t("admin.finance.loadSummaryError"));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, [token]);
+  const requestedTab = params.get("tab");
+  const tab = TABS.some(({ id }) => id === requestedTab) ? requestedTab : "overview";
+  const setTab = (id) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", id);
+    setParams(next, { preventScrollReset: true });
+  };
+  const request = React.useCallback((signal) => api.adminFinanceSummary(token, signal), [token]);
+  const { data: summary, refreshing: loading, error, refresh } =
+    useAdminData(request, { enabled: tab === "overview" });
 
   return (
     <div className="space-y-4">
@@ -387,6 +337,7 @@ export default function AdminFinancePanel({ token, currentUser, isSuperAdmin }) 
           <button
             key={item.id}
             type="button"
+            aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
             className={`px-4 py-2 rounded-xl text-sm font-medium border transition ${
               tab === item.id
@@ -405,8 +356,9 @@ export default function AdminFinancePanel({ token, currentUser, isSuperAdmin }) 
             <div className="admin-panel p-6 animate-pulse h-40" />
           )}
           {error && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4">
-              {error}
+            <div className="rounded-2xl border border-red-200 bg-red-50 text-red-700 p-4" role="alert">
+              <p>{error.message || t("admin.finance.loadSummaryError")}</p>
+              <button type="button" className="admin-button mt-2" onClick={refresh}>{t("admin.shell.retry")}</button>
             </div>
           )}
           {!loading && !error && <SummaryCards summary={summary} t={t} />}

@@ -300,7 +300,7 @@ class UserModel {
       SELECT *
       FROM users
       ${whereSql}
-      ORDER BY ${orderBy}
+      ORDER BY ${orderBy}, id DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
       `,
       listValues
@@ -311,10 +311,10 @@ class UserModel {
     return {
       items: result.rows.map(mapUser),
       total,
-      limit: safeLimit,
-      offset: safeOffset,
-      page: Math.floor(safeOffset / safeLimit) + 1,
-      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
+      limit: safeLimitValue,
+      offset: safeOffsetValue,
+      page: Math.floor(safeOffsetValue / safeLimitValue) + 1,
+      totalPages: Math.max(1, Math.ceil(total / safeLimitValue)),
     };
   }
 

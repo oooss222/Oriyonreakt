@@ -7,6 +7,7 @@ const Listing = require("../models/Listing");
 const Report = require("../models/Report");
 const AdminAudit = require("../models/AdminAudit");
 const {
+  emitModerationQueue,
   notifyModerators,
   notifySellerModerationResult,
   getPendingCount,
@@ -62,9 +63,11 @@ router.use(requireRole("moderator", "admin", "super_admin"));
 
 router.get("/queue-count", async (req, res) => {
   try {
-    const pendingCount = await getPendingCount();
-
-    return res.json({ pendingCount });
+    if (req.query.reports === "1") {
+      const [pendingCount, pendingReports] = await Promise.all([getPendingCount(), Report.countPending()]);
+      return res.json({ pendingCount, pendingReports });
+    }
+    return res.json({ pendingCount: await getPendingCount() });
   } catch (e) {
     console.error("MODERATION_QUEUE_COUNT_ERROR:", e?.message);
 
@@ -104,6 +107,7 @@ router.get("/listings", async (req, res) => {
       status,
       limit,
       offset,
+      search: String(req.query.q || "").trim(),
     });
 
     return res.json(listings);
@@ -118,11 +122,12 @@ router.get("/listings", async (req, res) => {
 
 router.post("/listings/:id/approve", async (req, res) => {
   try {
-    const listing = await Listing.approve(req.params.id, req.user.id);
+    const listing = await Listing.approve(req.params.id, req.user.id, { pendingOnly: true });
 
     if (!listing) {
-      return res.status(404).json({
-        error: "Listing not found",
+      const exists = await Listing.findById(req.params.id);
+      return res.status(exists ? 409 : 404).json({
+        error: exists ? "Listing has already changed. Refresh the queue." : "Listing not found",
       });
     }
 
@@ -162,11 +167,12 @@ router.post("/listings/:id/reject", async (req, res) => {
       });
     }
 
-    const listing = await Listing.reject(req.params.id, req.user.id, reason);
+    const listing = await Listing.reject(req.params.id, req.user.id, reason, { pendingOnly: true });
 
     if (!listing) {
-      return res.status(404).json({
-        error: "Listing not found",
+      const exists = await Listing.findById(req.params.id);
+      return res.status(exists ? 409 : 404).json({
+        error: exists ? "Listing has already changed. Refresh the queue." : "Listing not found",
       });
     }
 
@@ -299,18 +305,21 @@ router.post("/reports/:id/review", async (req, res) => {
     const report = await Report.updateStatus(
       req.params.id,
       "reviewed",
-      req.user.id
+      req.user.id,
+      { pendingOnly: true }
     );
 
     if (!report) {
-      return res.status(404).json({
-        error: "Report not found",
+      const exists = await Report.findById(req.params.id);
+      return res.status(exists ? 409 : 404).json({
+        error: exists ? "Another moderator has already resolved this report." : "Report not found",
       });
     }
 
     await audit(req, "report.review", "report", report.id, {
       listingId: report.listingId,
     });
+    emitModerationQueue(req.app.get("io"), { type: "reports_updated" });
 
     return res.json(report);
   } catch (e) {
@@ -327,18 +336,21 @@ router.post("/reports/:id/dismiss", async (req, res) => {
     const report = await Report.updateStatus(
       req.params.id,
       "dismissed",
-      req.user.id
+      req.user.id,
+      { pendingOnly: true }
     );
 
     if (!report) {
-      return res.status(404).json({
-        error: "Report not found",
+      const exists = await Report.findById(req.params.id);
+      return res.status(exists ? 409 : 404).json({
+        error: exists ? "Another moderator has already resolved this report." : "Report not found",
       });
     }
 
     await audit(req, "report.dismiss", "report", report.id, {
       listingId: report.listingId,
     });
+    emitModerationQueue(req.app.get("io"), { type: "reports_updated" });
 
     return res.json(report);
   } catch (e) {
@@ -367,8 +379,6 @@ router.post("/reports/:id/delete-listing", async (req, res) => {
         error: "Listing not found",
       });
     }
-
-    await Report.updateStatus(report.id, "reviewed", req.user.id);
 
     await audit(req, "report.delete_listing", "report", report.id, {
       listingId: report.listingId,
@@ -427,16 +437,22 @@ router.post("/reports/:id/block-owner", async (req, res) => {
       });
     }
 
-    const updated = await User.blockUser(report.listingOwnerId);
-    await User.setTrustLevel(report.listingOwnerId, "blocked");
-
-    await Report.updateStatus(report.id, "reviewed", req.user.id);
+    const updated = await Report.blockOwnerFromPending({
+      reportId: report.id,
+      reviewerId: req.user.id,
+      ownerId: report.listingOwnerId,
+      ownerRole: target.role,
+    });
+    if (!updated) {
+      return res.status(409).json({ error: "Report or owner has changed. Refresh the queue." });
+    }
 
     await audit(req, "report.block_owner", "report", report.id, {
       listingId: report.listingId,
       ownerId: report.listingOwnerId,
       ownerEmail: target.email,
     });
+    emitModerationQueue(req.app.get("io"), { type: "reports_updated" });
 
     return res.json({
       ok: true,

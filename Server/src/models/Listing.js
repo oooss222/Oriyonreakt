@@ -1059,10 +1059,12 @@ class ListingModel {
 
     if (search) {
       const idx = bindLike(values, search);
+      values.push(search);
 
       conditions.push(`
         (
-          l.title ILIKE $${idx} ESCAPE '\\'
+          l.id::text = lower($${idx + 1})
+          OR l.title ILIKE $${idx} ESCAPE '\\'
           OR l.description ILIKE $${idx} ESCAPE '\\'
           OR l.location ILIKE $${idx} ESCAPE '\\'
           OR u.name ILIKE $${idx} ESCAPE '\\'
@@ -1089,7 +1091,7 @@ class ListingModel {
       FROM listings l
       LEFT JOIN users u ON u.id = l.owner
       ${whereSql}
-      ORDER BY l.created_at DESC
+      ORDER BY l.created_at DESC, l.id DESC
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
       `,
       values
@@ -1389,26 +1391,12 @@ class ListingModel {
   }
 
   static async resolveAppeal(id, moderatorId, approved, note = "") {
-    const existing = await this.findById(id);
-
-    if (!existing || existing.appealStatus !== "pending") {
-      return null;
-    }
-
     if (approved) {
-      const listing = await this.approve(id, moderatorId);
-
-      await query(
-        `
-        UPDATE listings
-        SET appeal_status = 'approved'
-        WHERE id = $1
-        `,
-        [id]
-      );
-
-      return this.findById(id) || listing;
+      return this.approve(id, moderatorId, { pendingOnly: true, appeal: true });
     }
+
+    const existing = await this.findById(id);
+    if (!existing || existing.appealStatus !== "pending") return null;
 
     const reason = String(note || existing.rejectionReason || "Апелляция отклонена").trim();
 
@@ -1422,7 +1410,7 @@ class ListingModel {
         moderated_by = $2,
         moderated_at = now(),
         updated_at = now()
-      WHERE id = $1
+      WHERE id = $1 AND status = 'pending' AND appeal_status = 'pending'
       RETURNING *
       `,
       [id, moderatorId, reason]
@@ -1435,11 +1423,27 @@ class ListingModel {
     status = "pending",
     limit = 100,
     offset = 0,
+    search = "",
   } = {}) {
     const safeStatus =
       assertEnumValue(status, LISTING_STATUSES, "STATUS") || "pending";
     const safeLimitValue = safeLimit(limit, { fallback: 100, max: 200 });
     const safeOffsetValue = safeOffset(offset);
+
+    const values = [safeStatus, safeLimitValue, safeOffsetValue];
+    let searchCondition = "";
+    if (search) {
+      const pattern = bindLike(values, search);
+      values.push(search);
+      searchCondition = `AND (
+        l.id::text = lower($${values.length}) OR
+        l.title ILIKE $${pattern} ESCAPE '\\' OR
+        l.description ILIKE $${pattern} ESCAPE '\\' OR
+        l.location ILIKE $${pattern} ESCAPE '\\' OR
+        l.cat ILIKE $${pattern} ESCAPE '\\' OR
+        l.subcategory ILIKE $${pattern} ESCAPE '\\'
+      )`;
+    }
 
     const result = await query(
       `
@@ -1456,7 +1460,7 @@ class ListingModel {
         WHERE status = 'pending'
         GROUP BY listing_id
       ) r ON r.listing_id = l.id
-      WHERE l.status = $1
+      WHERE l.status = $1 ${searchCondition}
       ORDER BY
         CASE WHEN l.appeal_status = 'pending' THEN 0 ELSE 1 END,
         COALESCE(r.report_count, 0) DESC,
@@ -1468,16 +1472,16 @@ class ListingModel {
           WHEN jsonb_array_length(COALESCE(l.moderation_flags, '[]'::jsonb)) > 0 THEN 0
           ELSE 1
         END,
-        l.created_at ASC
+        l.created_at ASC, l.id ASC
       LIMIT $2 OFFSET $3
       `,
-      [safeStatus, safeLimitValue, safeOffsetValue]
+      values
     );
 
     return result.rows.map((row) => this.mapModerationRow(row));
   }
 
-  static async approve(id, moderatorId) {
+  static async approve(id, moderatorId, { pendingOnly = false, appeal = false } = {}) {
     const SiteSettings = require("./SiteSettings");
     const settings = await SiteSettings.get();
     const ttlDays = Number(settings.listingTtlDays || 60);
@@ -1487,6 +1491,7 @@ class ListingModel {
       UPDATE listings
       SET
         status = 'approved',
+        appeal_status = CASE WHEN $5 THEN 'approved' ELSE appeal_status END,
         rejection_reason = '',
         moderated_by = $2,
         moderated_at = now(),
@@ -1494,9 +1499,11 @@ class ListingModel {
         expiry_notice_sent_at = NULL,
         updated_at = now()
       WHERE id = $1
+        AND (NOT $4 OR status = 'pending')
+        AND (NOT $4 OR COALESCE(appeal_status = 'pending', false) = $5)
       RETURNING *
       `,
-      [id, moderatorId, String(ttlDays)]
+      [id, moderatorId, String(ttlDays), pendingOnly, appeal]
     );
 
     const listing = mapListing(result.rows[0]);
@@ -1509,7 +1516,7 @@ class ListingModel {
     return listing;
   }
 
-  static async reject(id, moderatorId, reason) {
+  static async reject(id, moderatorId, reason, { pendingOnly = false } = {}) {
     const result = await query(
       `
       UPDATE listings
@@ -1520,9 +1527,10 @@ class ListingModel {
         moderated_at = now(),
         updated_at = now()
       WHERE id = $1
+        AND (NOT $4 OR (status = 'pending' AND appeal_status IS DISTINCT FROM 'pending'))
       RETURNING *
       `,
-      [id, moderatorId, reason]
+      [id, moderatorId, reason, pendingOnly]
     );
 
     return mapListing(result.rows[0]);

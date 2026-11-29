@@ -1,5 +1,5 @@
 const { query } = require("../db");
-const { assertEnumValue } = require("../lib/sqlSafety");
+const { assertEnumValue, bindLike, safeLimit, safeOffset } = require("../lib/sqlSafety");
 const {
   sanitizeAdHtml,
   assertAdUrls,
@@ -245,13 +245,33 @@ class AdCampaignModel {
     return result.rows.map(mapAdCampaign);
   }
 
-  static async listAll() {
+  static async listAll({ search = "", limit, offset } = {}) {
+    const values = [];
+    let filter = "";
+    let page = "";
+    if (search) {
+      const pattern = bindLike(values, search);
+      values.push(search);
+      filter = `WHERE title ILIKE $${pattern} ESCAPE '\\'
+        OR advertiser ILIKE $${pattern} ESCAPE '\\'
+        OR id::text = lower($${values.length})`;
+    }
+    if (limit !== undefined) {
+      values.push(safeLimit(limit));
+      const limitIndex = values.length;
+      values.push(safeOffset(offset));
+      page = `LIMIT $${limitIndex} OFFSET $${values.length}`;
+    }
+
     const result = await query(
       `
       SELECT *
       FROM ad_campaigns
-      ORDER BY active DESC, priority DESC, created_at DESC
-      `
+      ${filter}
+      ORDER BY active DESC, priority DESC, created_at DESC, id DESC
+      ${page}
+      `,
+      values
     );
 
     return result.rows.map(mapAdCampaign);
